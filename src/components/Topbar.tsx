@@ -1,0 +1,156 @@
+import { useRef, useState } from 'react';
+import { Check, Clapperboard, Copy, FolderOpen, House, Network, Orbit, PanelLeftOpen, Tags } from 'lucide-react';
+import type { Project } from '../types';
+
+type TopbarProps = {
+  project: Project | null;
+  loading: boolean;
+  workingCount: number;
+  maxConcurrency: number;
+  frameCount: number;
+  sidebarOpen: boolean;
+  autoRotate: boolean;
+  showOverlays: boolean;
+  onOpenSidebar: () => void;
+  onOverview: () => void;
+  onToggleAutoRotate: () => void;
+  onToggleOverlays: () => void;
+  onOpenFolder: () => void;
+  onCopyPath: () => Promise<void> | void;
+  onTeamTask: () => void;
+  onOpenFrames: () => void;
+};
+
+export function Topbar({
+  project,
+  loading,
+  workingCount,
+  maxConcurrency,
+  frameCount,
+  sidebarOpen,
+  autoRotate,
+  showOverlays,
+  onOpenSidebar,
+  onOverview,
+  onToggleAutoRotate,
+  onToggleOverlays,
+  onOpenFolder,
+  onCopyPath,
+  onTeamTask,
+  onOpenFrames,
+}: TopbarProps) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  const handleCopy = async () => {
+    if (!project) return;
+    try {
+      await onCopyPath();
+      setCopied(true);
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      /* handled upstream */
+    }
+  };
+
+  return (
+    <div className="topbar">
+      <div className="topbar__left">
+        {!sidebarOpen && (
+          <button type="button" className="glass-square" onClick={onOpenSidebar} title="Show projects" aria-label="Show projects">
+            <PanelLeftOpen size={17} />
+          </button>
+        )}
+        <div className="project-pill">
+          <span className="project-pill__icon">
+            <FolderOpen size={16} />
+          </span>
+          <div className="project-pill__text">
+            <div className="project-pill__row">
+              <span className="project-pill__name">{project ? project.name : 'Nexus studio floor'}</span>
+              {project && workingCount > 0 && (
+                <span className="project-pill__live">
+                  <i />
+                  {workingCount} working
+                </span>
+              )}
+            </div>
+            {project ? (
+              <button type="button" className="project-pill__path" onClick={handleCopy} title="Copy folder path">
+                <span>{project.folder}</span>
+                {copied ? <Check size={11.5} /> : <Copy size={11.5} />}
+              </button>
+            ) : (
+              <span className="project-pill__path project-pill__path--static">Create a project to brief your team</span>
+            )}
+          </div>
+          {project && (
+            <button type="button" className="project-pill__open" onClick={onOpenFolder} title="Open project folder" aria-label="Open project folder">
+              <FolderOpen size={15} />
+            </button>
+          )}
+        </div>
+        {loading && (
+          <div className="loading-chip">
+            <span className="spinner spinner--sm" /> Loading floor…
+          </div>
+        )}
+      </div>
+
+      {project && (
+        <div className="topbar__right">
+          <div className="view-pill" role="group" aria-label="Office view controls">
+            <button type="button" className="view-btn" onClick={onOverview} title="Reset camera to overview">
+              <House size={14} />
+              <span>Overview</span>
+            </button>
+            <button
+              type="button"
+              className={`view-btn${autoRotate ? ' is-on' : ''}`}
+              onClick={onToggleAutoRotate}
+              title={autoRotate ? 'Stop auto-orbit' : 'Slowly orbit the office'}
+              aria-pressed={autoRotate}
+            >
+              <Orbit size={14} />
+              <span>Orbit</span>
+            </button>
+            <button
+              type="button"
+              className={`view-btn${showOverlays ? ' is-on' : ''}`}
+              onClick={onToggleOverlays}
+              title={showOverlays ? 'Hide desk boxes & thought clouds' : 'Show desk boxes & thought clouds'}
+              aria-pressed={showOverlays}
+            >
+              <Tags size={14} />
+              <span>Labels</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            className="tool-btn tool-btn--team"
+            onClick={onTeamTask}
+            title="Start a team task — your lead agent relays work to the right teammates automatically"
+          >
+            <Network size={14} />
+            <span>Team task</span>
+          </button>
+          <button
+            type="button"
+            className="tool-btn"
+            onClick={onOpenFrames}
+            title="Frame Studio — review frame-by-frame UI, game and video visuals created by your agents"
+          >
+            <Clapperboard size={14} />
+            <span>Frames</span>
+            {frameCount > 0 && <em>{frameCount}</em>}
+          </button>
+          <div className="capacity-chip" title={`Up to ${maxConcurrency} agents can work at once`}>
+            <span className="capacity-chip__dot" />
+            {workingCount}/{maxConcurrency}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

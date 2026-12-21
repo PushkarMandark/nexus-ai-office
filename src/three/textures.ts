@@ -1,0 +1,935 @@
+import * as THREE from 'three';
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function canvas2d(w: number, h: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  return { canvas, ctx };
+}
+
+function finishTexture(canvas: HTMLCanvasElement, opts: { srgb?: boolean; repeat?: [number, number]; aniso?: number } = {}) {
+  const tex = new THREE.CanvasTexture(canvas);
+  if (opts.srgb !== false) tex.colorSpace = THREE.SRGBColorSpace;
+  if (opts.repeat) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(opts.repeat[0], opts.repeat[1]);
+  }
+  tex.anisotropy = opts.aniso ?? 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+/* ------------------------------- floors ------------------------------- */
+
+export function makeWoodFloorTexture(): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 1024;
+  const { canvas, ctx } = canvas2d(W, H);
+  const rand = mulberry32(20261222);
+  const palette = ['#e9d4b0', '#e2caa2', '#efdcbb', '#dcc198', '#e6cfa8', '#edd8b5'];
+  const rows = 8;
+  const rowH = H / rows;
+  const plankLen = 512;
+
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2 === 0 ? 0 : -plankLen / 2) - Math.floor(rand() * 90);
+    for (let x = offset; x < W; x += plankLen) {
+      const startX = Math.max(0, x);
+      const endX = Math.min(W, x + plankLen);
+      const color = palette[Math.floor(rand() * palette.length)];
+      ctx.fillStyle = color;
+      ctx.fillRect(startX, r * rowH, endX - startX, rowH);
+      // Grain streaks
+      for (let g = 0; g < 7; g++) {
+        const gy = r * rowH + 8 + rand() * (rowH - 16);
+        ctx.strokeStyle = `rgba(${rand() > 0.5 ? '255,226,188' : '84,51,24'},${0.035 + rand() * 0.05})`;
+        ctx.lineWidth = 1 + rand() * 1.8;
+        ctx.beginPath();
+        ctx.moveTo(startX, gy);
+        ctx.bezierCurveTo(startX + (endX - startX) * 0.3, gy + (rand() - 0.5) * 16, startX + (endX - startX) * 0.7, gy + (rand() - 0.5) * 16, endX, gy + (rand() - 0.5) * 8);
+        ctx.stroke();
+      }
+      // Plank end seam
+      ctx.fillStyle = 'rgba(112, 82, 48, 0.2)';
+      ctx.fillRect(x, r * rowH, 2.2, rowH);
+    }
+    // Row seam
+    ctx.fillStyle = 'rgba(108, 79, 46, 0.24)';
+    ctx.fillRect(0, r * rowH, W, 2.2);
+    ctx.fillStyle = 'rgba(255, 250, 238, 0.34)';
+    ctx.fillRect(0, r * rowH + 3, W, 1.4);
+  }
+  return finishTexture(canvas, { repeat: [2.6, 3.7] });
+}
+
+export function makeRugTexture(): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 352;
+  const { canvas, ctx } = canvas2d(W, H);
+  ctx.fillStyle = '#eee3d1';
+  ctx.fillRect(0, 0, W, H);
+
+  // Border bands
+  ctx.fillStyle = '#1f6f73';
+  ctx.fillRect(0, 0, W, 12);
+  ctx.fillRect(0, H - 12, W, 12);
+  ctx.fillStyle = '#d9855d';
+  ctx.fillRect(0, 22, W, 7);
+  ctx.fillRect(0, H - 29, W, 7);
+  ctx.fillStyle = '#1f6f73';
+  ctx.fillRect(0, 38, W, 3);
+  ctx.fillRect(0, H - 41, W, 3);
+
+  // Repeating diamonds
+  const colors = ['#d9855d', '#1f6f73', '#f2c98b', '#2b465a'];
+  for (let i = 0; i < 9; i++) {
+    const cx = 70 + i * 112;
+    const cy = H / 2;
+    const s = 58;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = i % 2 === 0 ? '#1f6f73' : '#e3cfb0';
+    ctx.fillRect(-s, -s, s * 2, s * 2);
+    ctx.strokeStyle = colors[i % colors.length];
+    ctx.lineWidth = 9;
+    ctx.strokeRect(-s + 6, -s + 6, s * 2 - 12, s * 2 - 12);
+    ctx.fillStyle = colors[(i + 1) % colors.length];
+    ctx.fillRect(-s * 0.32, -s * 0.32, s * 0.64, s * 0.64);
+    ctx.restore();
+  }
+  // Subtle woven noise
+  const rand = mulberry32(7);
+  for (let i = 0; i < 6000; i++) {
+    ctx.fillStyle = `rgba(${rand() > 0.5 ? '255,255,255' : '90,65,40'},${rand() * 0.045})`;
+    ctx.fillRect(rand() * W, rand() * H, 2, 1);
+  }
+  return finishTexture(canvas, { repeat: [1, 1] });
+}
+
+/* ------------------------------- walls ------------------------------- */
+
+export function makeSlatTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 512;
+  const { canvas, ctx } = canvas2d(W, H);
+  ctx.fillStyle = '#f0ebe2';
+  ctx.fillRect(0, 0, W, H);
+  const slatW = 32;
+  const gap = 8;
+  for (let x = 0; x < W; x += slatW + gap) {
+    const g = ctx.createLinearGradient(x, 0, x + slatW, 0);
+    g.addColorStop(0, '#d3ac79');
+    g.addColorStop(0.3, '#e6c595');
+    g.addColorStop(0.65, '#d9b482');
+    g.addColorStop(1, '#c79f6c');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, slatW, H);
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.3)';
+    ctx.fillRect(x + 3, 0, 2, H);
+    // subtle vertical grain
+    ctx.fillStyle = 'rgba(120, 84, 48, 0.08)';
+    ctx.fillRect(x + 11, 0, 2, H);
+    ctx.fillRect(x + 22, 0, 1.5, H);
+  }
+  // Soft vertical shading for depth
+  const vg = ctx.createLinearGradient(0, 0, 0, H);
+  vg.addColorStop(0, 'rgba(255,252,246,0.22)');
+  vg.addColorStop(0.25, 'rgba(255,252,246,0)');
+  vg.addColorStop(0.8, 'rgba(86,60,34,0)');
+  vg.addColorStop(1, 'rgba(86,60,34,0.12)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+  return finishTexture(canvas, { repeat: [5.4, 1] });
+}
+
+export function makeWindowTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 384;
+  const { canvas, ctx } = canvas2d(W, H);
+  const rand = mulberry32(198);
+  // Bright morning sky
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#8ec4ee');
+  sky.addColorStop(0.45, '#c6e2f6');
+  sky.addColorStop(0.78, '#f1ede3');
+  sky.addColorStop(1, '#f8e7cf');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  // Soft clouds
+  const drawCloud = (cx: number, cy: number, s: number) => {
+    ctx.save();
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = '#ffffff';
+    for (const [dx, dy, r] of [
+      [-38, 6, 24],
+      [-12, -6, 32],
+      [18, 2, 27],
+      [44, 8, 19],
+    ] as const) {
+      ctx.beginPath();
+      ctx.ellipse(cx + dx * s, cy + dy * s, r * s, r * 0.72 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+  drawCloud(110, 86, 1.0);
+  drawCloud(370, 122, 0.8);
+  drawCloud(260, 54, 0.6);
+
+  // Warm sun wash
+  const sun = ctx.createRadialGradient(W * 0.78, H * 0.5, 6, W * 0.78, H * 0.5, 190);
+  sun.addColorStop(0, 'rgba(255, 246, 222, 0.85)');
+  sun.addColorStop(0.4, 'rgba(255, 231, 197, 0.28)');
+  sun.addColorStop(1, 'rgba(255, 225, 190, 0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 0, W, H);
+
+  // Distant skyline (hazy blue)
+  ctx.fillStyle = 'rgba(137, 168, 194, 0.55)';
+  for (let x = 0; x < W; ) {
+    const w = 16 + rand() * 28;
+    const h = 34 + rand() * 74;
+    ctx.fillRect(x, H * 0.72 - h, w, h + 80);
+    x += w + 4;
+  }
+  // Mid skyline
+  ctx.fillStyle = 'rgba(118, 149, 176, 0.7)';
+  for (let x = -8; x < W; ) {
+    const w = 22 + rand() * 34;
+    const h = 52 + rand() * 96;
+    ctx.fillRect(x, H * 0.82 - h, w, h + 70);
+    x += w + 5 + rand() * 4;
+  }
+  // Foreground light buildings with glassy windows
+  for (let x = -12; x < W; ) {
+    const w = 30 + rand() * 38;
+    const h = 64 + rand() * 90;
+    const top = H - h - 14;
+    const grad = ctx.createLinearGradient(x, top, x + w, H);
+    const light = rand() > 0.5;
+    grad.addColorStop(0, light ? '#d8dde2' : '#aebdca');
+    grad.addColorStop(1, light ? '#aebac4' : '#8598a8');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, top, w, h + 14);
+    // Glass window bands
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    for (let wy = top + 10; wy < H - 10; wy += 15) {
+      ctx.fillRect(x + 5, wy, w - 10, 6);
+    }
+    ctx.fillStyle = 'rgba(45, 68, 88, 0.25)';
+    ctx.fillRect(x, top, 2, h + 14);
+    x += w + 4 + rand() * 8;
+  }
+  // Soft tree canopy line
+  for (let x = -10; x < W + 10; x += 26) {
+    const r = 16 + rand() * 14;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(126, 165, 128, 0.85)' : 'rgba(102, 146, 116, 0.85)';
+    ctx.beginPath();
+    ctx.arc(x, H - 6 + rand() * 12, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Light haze overlay at bottom
+  const haze = ctx.createLinearGradient(0, H * 0.55, 0, H);
+  haze.addColorStop(0, 'rgba(255, 248, 235, 0)');
+  haze.addColorStop(1, 'rgba(255, 246, 232, 0.38)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, 0, W, H);
+  return finishTexture(canvas);
+}
+
+export function makeNeonTexture(): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 340;
+  const { canvas, ctx } = canvas2d(W, H);
+  ctx.clearRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Clean architectural signage: charcoal letters on light oak slats.
+  ctx.save();
+  ctx.font = "700 172px 'Space Grotesk', 'Segoe UI', sans-serif";
+  (ctx as unknown as { letterSpacing: string }).letterSpacing = '20px';
+  ctx.fillStyle = 'rgba(255, 250, 240, 0.55)';
+  ctx.fillText('NEXUS', W / 2 + 5, 138);
+  ctx.fillStyle = '#1b2a35';
+  ctx.fillText('NEXUS', W / 2, 132);
+  ctx.restore();
+
+  // Terracotta rule with center diamond
+  ctx.strokeStyle = '#c96a45';
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(318, 230);
+  ctx.lineTo(486, 230);
+  ctx.moveTo(538, 230);
+  ctx.lineTo(706, 230);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(W / 2, 230);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = '#c96a45';
+  ctx.fillRect(-11, -11, 22, 22);
+  ctx.restore();
+
+  ctx.save();
+  ctx.font = "600 38px 'JetBrains Mono', 'Consolas', monospace";
+  (ctx as unknown as { letterSpacing: string }).letterSpacing = '9px';
+  ctx.fillStyle = '#31424f';
+  ctx.fillText('AI OFFICE', W / 2 + 4, 286);
+  ctx.restore();
+
+  // Teal accent dot, subtle and brand-consistent
+  for (const [sx, sy, sr] of [
+    [176, 108, 8],
+    [848, 162, 6],
+  ] as const) {
+    ctx.fillStyle = '#2f8f8b';
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+export function makeCoffeeNeonTexture(): THREE.CanvasTexture {
+  const { canvas, ctx } = canvas2d(512, 160);
+  ctx.clearRect(0, 0, 512, 160);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.save();
+  ctx.font = "700 80px 'Space Grotesk', 'Segoe UI', sans-serif";
+  (ctx as unknown as { letterSpacing: string }).letterSpacing = '4px';
+  ctx.fillStyle = '#fff8ec';
+  ctx.fillText('FRESH BREW', 256, 66);
+  ctx.fillStyle = '#1b2a35';
+  ctx.fillText('FRESH BREW', 256, 62);
+  ctx.restore();
+  ctx.font = "600 23px 'JetBrains Mono', monospace";
+  ctx.fillStyle = '#b85e3d';
+  ctx.fillText('— FUEL FOR GREAT SHIPS —', 256, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/* --------------------------- monitor screens --------------------------- */
+
+function screenBase(ctx: CanvasRenderingContext2D, W: number, H: number, accent: string, title: string) {
+  ctx.fillStyle = '#08111b';
+  ctx.fillRect(0, 0, W, H);
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, 'rgba(35, 58, 82, 0.55)');
+  g.addColorStop(1, 'rgba(8, 17, 27, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // Title bar
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.fillRect(0, 0, W, 34);
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = ['#ff6b6b', '#fbbf24', '#34d399'][i];
+    ctx.beginPath();
+    ctx.arc(18 + i * 17, 17, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 34, W, 3);
+  ctx.font = "600 16px 'JetBrains Mono', monospace";
+  ctx.fillStyle = 'rgba(226, 240, 255, 0.7)';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 68, 17);
+}
+
+function drawCodeLines(ctx: CanvasRenderingContext2D, x: number, y: number, count: number, accent: string, seed = 1, maxW = 300) {
+  const rand = mulberry32(seed);
+  const colors = [accent, '#7dd3fc', '#fbbf24', '#c4b5fd', '#94a3b8', '#f472b6'];
+  for (let i = 0; i < count; i++) {
+    const indent = Math.floor(rand() * 3) * 22;
+    let cx = x + indent;
+    const cy = y + i * 22;
+    const segments = 2 + Math.floor(rand() * 3);
+    for (let s = 0; s < segments; s++) {
+      const w = 18 + rand() * 62;
+      if (cx + w > x + maxW) break;
+      ctx.fillStyle = colors[Math.floor(rand() * colors.length)];
+      ctx.globalAlpha = 0.82;
+      rr(ctx, cx, cy, w, 8, 4);
+      ctx.fill();
+      cx += w + 9;
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+export function makeScreenTexture(agentId: string, accent: string): THREE.CanvasTexture {
+  const W = 512;
+  const H = 320;
+  const { canvas, ctx } = canvas2d(W, H);
+  const a = accent;
+
+  switch (agentId) {
+    case 'backend': {
+      screenBase(ctx, W, H, a, 'api/src/server.ts');
+      // Sidebar file tree
+      ctx.fillStyle = 'rgba(255,255,255,0.035)';
+      ctx.fillRect(0, 37, 118, H - 37);
+      for (let i = 0; i < 9; i++) {
+        ctx.fillStyle = i === 2 ? a : 'rgba(190, 215, 235, 0.35)';
+        rr(ctx, 16 + (i % 3 === 0 ? 0 : 10), 60 + i * 24, 62 - (i % 4) * 8, 7, 3.5);
+        ctx.fill();
+      }
+      drawCodeLines(ctx, 138, 66, 9, a, 11, 350);
+      // Test passing pill
+      rr(ctx, 136, 268, 300, 32, 10);
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.16)';
+      ctx.fill();
+      ctx.fillStyle = a;
+      ctx.font = "600 15px 'JetBrains Mono', monospace";
+      ctx.fillText('✓  api tests passed · 48/48', 152, 285);
+      break;
+    }
+    case 'frontend': {
+      screenBase(ctx, W, H, a, 'localhost:3000 — Lumen');
+      // Sidebar
+      ctx.fillStyle = 'rgba(255,255,255,0.045)';
+      rr(ctx, 16, 56, 84, 244, 12);
+      ctx.fill();
+      for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = i === 1 ? a : 'rgba(200, 225, 245, 0.25)';
+        rr(ctx, 28, 74 + i * 28, 56 - (i % 2) * 12, 8, 4);
+        ctx.fill();
+      }
+      // Hero card
+      const grad = ctx.createLinearGradient(118, 56, 490, 190);
+      grad.addColorStop(0, 'rgba(56, 189, 248, 0.85)');
+      grad.addColorStop(0.55, 'rgba(99, 102, 241, 0.65)');
+      grad.addColorStop(1, 'rgba(244, 114, 182, 0.7)');
+      ctx.fillStyle = grad;
+      rr(ctx, 116, 56, 376, 138, 16);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      rr(ctx, 138, 82, 156, 15, 7);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      rr(ctx, 138, 108, 208, 9, 4.5);
+      ctx.fill();
+      rr(ctx, 138, 124, 168, 9, 4.5);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      rr(ctx, 138, 152, 92, 26, 13);
+      ctx.fill();
+      // Three cards
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        rr(ctx, 116 + i * 130, 210, 116, 82, 12);
+        ctx.fill();
+        ctx.fillStyle = ['#38bdf8', '#f472b6', '#fbbf24'][i];
+        rr(ctx, 128 + i * 130, 222, 28, 28, 9);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        rr(ctx, 128 + i * 130, 260, 72, 6, 3);
+        ctx.fill();
+        rr(ctx, 128 + i * 130, 272, 52, 6, 3);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'designer': {
+      screenBase(ctx, W, H, a, 'Lumen — Design System v2');
+      // Toolbar
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      rr(ctx, 14, 52, 46, 250, 12);
+      ctx.fill();
+      for (let i = 0; i < 7; i++) {
+        ctx.fillStyle = i === 0 ? a : 'rgba(230, 235, 245, 0.28)';
+        ctx.beginPath();
+        ctx.roundRect(25, 64 + i * 31, 24, 24, 7);
+        ctx.fill();
+      }
+      // Canvas
+      ctx.fillStyle = 'rgba(255,255,255,0.03)';
+      rr(ctx, 74, 52, 420, 250, 12);
+      ctx.fill();
+      // Shapes
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.85)';
+      ctx.beginPath();
+      ctx.arc(156, 140, 48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.9)';
+      rr(ctx, 222, 82, 112, 112, 28);
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(362, 198);
+      ctx.bezierCurveTo(390, 68, 456, 86, 450, 182);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(104, 270);
+      ctx.lineTo(190, 218);
+      ctx.lineTo(276, 270);
+      ctx.closePath();
+      ctx.fill();
+      // Palette swatches
+      const swatches = ['#f472b6', '#38bdf8', '#fbbf24', '#a78bfa', '#34d399', '#fb7185'];
+      swatches.forEach((c, i) => {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.arc(340 + i * 26, 260, 11, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      // selection handles
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.strokeRect(220, 80, 116, 116);
+      ctx.setLineDash([]);
+      break;
+    }
+    case 'qa': {
+      screenBase(ctx, W, H, a, 'QA-RUN-042.xlsx');
+      const rows = [
+        ['UI login + onboarding', 'PASS'],
+        ['API auth & refresh token', 'PASS'],
+        ['DB integrity / migrations', 'PASS'],
+        ['Security: IDOR & XSS', 'FAIL'],
+        ['Accessibility audit', 'PASS'],
+        ['Regression suite', 'RUN'],
+      ];
+      ctx.font = "600 15px 'Inter', sans-serif";
+      rows.forEach(([label, state], i) => {
+        const y = 56 + i * 39;
+        ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.025)' : 'rgba(255,255,255,0.055)';
+        rr(ctx, 22, y, 468, 31, 8);
+        ctx.fill();
+        const col = state === 'PASS' ? '#34d399' : state === 'FAIL' ? '#fb7185' : '#fbbf24';
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(42, y + 15.5, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(230, 240, 250, 0.85)';
+        ctx.textAlign = 'left';
+        ctx.fillText(label, 60, y + 16);
+        ctx.fillStyle = col;
+        ctx.textAlign = 'right';
+        ctx.font = "700 12px 'JetBrains Mono', monospace";
+        ctx.fillText(state, 476, y + 16);
+        ctx.font = "600 15px 'Inter', sans-serif";
+      });
+      ctx.textAlign = 'left';
+      // Progress bar
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      rr(ctx, 22, 296, 360, 8, 4);
+      ctx.fill();
+      ctx.fillStyle = a;
+      rr(ctx, 22, 296, 296, 8, 4);
+      ctx.fill();
+      ctx.fillStyle = a;
+      ctx.font = "700 13px 'JetBrains Mono', monospace";
+      ctx.fillText('17/22', 444, 302);
+      break;
+    }
+    case 'pm': {
+      screenBase(ctx, W, H, a, 'Sprint 04 — Roadmap');
+      const cols = ['Now', 'Next', 'Later'];
+      const cardCols = ['#a78bfa', '#38bdf8', '#f472b6', '#fbbf24', '#34d399'];
+      for (let c = 0; c < 3; c++) {
+        const x = 18 + c * 162;
+        ctx.fillStyle = 'rgba(255,255,255,0.045)';
+        rr(ctx, x, 52, 150, 248, 12);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(230, 238, 250, 0.55)';
+        ctx.font = "700 13px 'Inter', sans-serif";
+        ctx.fillText(cols[c], x + 14, 72);
+        const n = 3 - (c === 2 ? 1 : 0);
+        for (let k = 0; k < n; k++) {
+          ctx.fillStyle = 'rgba(255,255,255,0.09)';
+          rr(ctx, x + 10, 88 + k * 62, 130, 50, 9);
+          ctx.fill();
+          ctx.fillStyle = cardCols[(c * 2 + k) % cardCols.length];
+          rr(ctx, x + 20, 98 + k * 62, 44, 7, 3.5);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.36)';
+          rr(ctx, x + 20, 113 + k * 62, 96, 5, 2.5);
+          ctx.fill();
+          rr(ctx, x + 20, 123 + k * 62, 68, 5, 2.5);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+    case 'devops': {
+      screenBase(ctx, W, H, a, 'deploy — production');
+      ctx.font = "500 15px 'JetBrains Mono', monospace";
+      const lines: [string, string][] = [
+        ['$ nexus ci --branch main', 'rgba(200,220,240,0.75)'],
+        ['✓ lint · typecheck · unit tests', '#34d399'],
+        ['✓ build image  ghcr.io/lumen/api', '#34d399'],
+        ['✓ push + scan vulnerabilities 0', '#34d399'],
+        ['➜ deploying to cloud run…', a],
+        ['✓ healthy · latency 84ms', '#34d399'],
+      ];
+      lines.forEach(([text, col], i) => {
+        ctx.fillStyle = col;
+        ctx.fillText(text, 26, 70 + i * 29);
+      });
+      // Pipeline stages
+      for (let i = 0; i < 5; i++) {
+        const x = 24 + i * 94;
+        ctx.fillStyle = i < 4 ? a : 'rgba(255,255,255,0.16)';
+        rr(ctx, x, 258, 78, 36, 10);
+        ctx.fill();
+        ctx.fillStyle = i < 4 ? '#08111b' : 'rgba(255,255,255,0.45)';
+        ctx.font = "700 12px 'JetBrains Mono', monospace";
+        ctx.fillText(['CI', 'TEST', 'BUILD', 'SCAN', 'DEPLOY'][i], x + 13, 277);
+      }
+      break;
+    }
+    case 'business-po': {
+      screenBase(ctx, W, H, a, 'business-spec.md');
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      rr(ctx, 24, 52, 286, 250, 12);
+      ctx.fill();
+      ctx.fillStyle = '#0f1c28';
+      ctx.font = "800 22px 'Space Grotesk', sans-serif";
+      ctx.fillText('Lumen Business Case', 42, 86);
+      ctx.fillStyle = '#64748b';
+      rr(ctx, 42, 104, 160, 6, 3);
+      ctx.fill();
+      for (let i = 0; i < 7; i++) {
+        ctx.fillStyle = i === 0 ? '#84cc16' : '#cbd5e1';
+        rr(ctx, 42, 128 + i * 19, [210, 180, 230, 150, 200, 170, 120][i], 6, 3);
+        ctx.fill();
+      }
+      // Growth chart card
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      rr(ctx, 326, 52, 168, 250, 12);
+      ctx.fill();
+      ctx.fillStyle = a;
+      ctx.font = "700 13px 'JetBrains Mono', monospace";
+      ctx.fillText('RETENTION ↑', 342, 76);
+      const bars = [52, 78, 66, 108, 134, 162];
+      bars.forEach((h, i) => {
+        const grad = ctx.createLinearGradient(0, 276 - h, 0, 276);
+        grad.addColorStop(0, a);
+        grad.addColorStop(1, 'rgba(163, 230, 53, 0.25)');
+        ctx.fillStyle = grad;
+        rr(ctx, 342 + i * 24, 276 - h, 16, h, 5);
+        ctx.fill();
+      });
+      break;
+    }
+    case 'whitehat': {
+      screenBase(ctx, W, H, a, 'root@nexus:~ — audit');
+      ctx.font = "500 15px 'JetBrains Mono', monospace";
+      const lines: [string, string][] = [
+        ['$ recon --scope localhost:3000', 'rgba(220,230,245,0.72)'],
+        ['→ mapping routes · sessions · inputs', 'rgba(220,230,245,0.55)'],
+        ['$ probe authz --role user', '#fda4af'],
+        ['! finding  HIGH  IDOR /api/habits/:id', '#f43f5e'],
+        ['! finding  MED   missing rate limit', '#fbbf24'],
+        ['$ writing docs/security/findings.md', 'rgba(220,230,245,0.72)'],
+      ];
+      lines.forEach(([text, col], i) => {
+        ctx.fillStyle = col;
+        ctx.fillText(text, 26, 70 + i * 29);
+      });
+      // Shield
+      ctx.save();
+      ctx.translate(428, 236);
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+      ctx.strokeStyle = a;
+      ctx.lineWidth = 4;
+      rr(ctx, -44, -48, 88, 100, 16);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = a;
+      ctx.font = "700 11px 'JetBrains Mono', monospace";
+      ctx.textAlign = 'center';
+      ctx.fillText('LOCAL ONLY', 428, 300);
+      ctx.textAlign = 'left';
+      break;
+    }
+    case 'game-designer': {
+      screenBase(ctx, W, H, a, 'World Builder — Level_01');
+      // Grid floor
+      ctx.strokeStyle = 'rgba(45, 212, 191, 0.18)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 12; i++) {
+        ctx.beginPath();
+        ctx.moveTo(30 + i * 40, 60);
+        ctx.lineTo(256 + (i - 6) * 70, 310);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, 260 - i * 18);
+        ctx.lineTo(512, 260 - i * 18 + 80);
+        ctx.stroke();
+      }
+      // Low-poly terrain
+      const drawPoly = (pts: number[][], fill: string, stroke: string) => {
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      };
+      drawPoly([[84, 248], [170, 136], [262, 240]], 'rgba(45, 212, 191, 0.55)', '#99f6e4');
+      drawPoly([[170, 136], [232, 206], [262, 240]], 'rgba(20, 184, 166, 0.5)', '#5eead4');
+      drawPoly([[236, 250], [332, 162], [420, 246]], 'rgba(56, 189, 248, 0.45)', '#bae6fd');
+      drawPoly([[332, 162], [382, 222], [420, 246]], 'rgba(14, 116, 144, 0.6)', '#7dd3fc');
+      // Isometric crystal / character
+      drawPoly([[382, 82], [430, 104], [430, 156], [382, 178], [334, 156], [334, 104]], 'rgba(250, 204, 21, 0.75)', '#fef08a');
+      drawPoly([[382, 82], [430, 104], [382, 128], [334, 104]], 'rgba(253, 224, 71, 0.9)', '#fef9c3');
+      drawPoly([[334, 104], [382, 128], [382, 178], [334, 156]], 'rgba(234, 179, 8, 0.8)', '#fde047');
+      // Stats HUD
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      rr(ctx, 18, 262, 178, 42, 10);
+      ctx.fill();
+      ctx.fillStyle = '#99f6e4';
+      ctx.font = "600 12px 'JetBrains Mono', monospace";
+      ctx.fillText('MESHES 14 · RIGS 3', 30, 284);
+      break;
+    }
+    case 'composer': {
+      screenBase(ctx, W, H, a, 'Score — “First Light” · 92bpm');
+      // Timeline lanes
+      for (let lane = 0; lane < 4; lane++) {
+        ctx.fillStyle = lane % 2 ? 'rgba(255,255,255,0.025)' : 'rgba(255,255,255,0.05)';
+        rr(ctx, 20, 54 + lane * 46, 472, 38, 8);
+        ctx.fill();
+      }
+      // Clips
+      const clips: [number, number, number, string][] = [
+        [0, 30, 170, 'rgba(232, 121, 249, 0.55)'],
+        [1, 190, 220, 'rgba(56, 189, 248, 0.45)'],
+        [2, 60, 300, 'rgba(251, 191, 36, 0.45)'],
+        [3, 16, 390, 'rgba(52, 211, 153, 0.4)'],
+      ];
+      clips.forEach(([lane, x, w, col]) => {
+        ctx.fillStyle = col;
+        rr(ctx, 26 + x, 60 + lane * 46, w, 26, 7);
+        ctx.fill();
+      });
+      // Waveform
+      const rand = mulberry32(42);
+      for (let i = 0; i < 76; i++) {
+        const h = 6 + rand() * 44 * Math.sin((i / 76) * Math.PI);
+        const grad = ctx.createLinearGradient(0, 290 - h / 2, 0, 290 + h / 2);
+        grad.addColorStop(0, '#e879f9');
+        grad.addColorStop(1, '#fbbf24');
+        ctx.fillStyle = grad;
+        rr(ctx, 28 + i * 6, 290 - h / 2, 3.5, h, 1.8);
+        ctx.fill();
+      }
+      // Playhead
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(248, 46, 2, 250);
+      ctx.beginPath();
+      ctx.arc(249, 46, 6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    default: {
+      screenBase(ctx, W, H, a, 'Nexus');
+      drawCodeLines(ctx, 30, 70, 9, a, 5, 440);
+    }
+  }
+  return finishTexture(canvas, { aniso: 4 });
+}
+
+/* ------------------------------ extras ------------------------------ */
+
+export function makeVendingTexture(): THREE.CanvasTexture {
+  const { canvas, ctx } = canvas2d(512, 96);
+  ctx.fillStyle = '#12313a';
+  ctx.fillRect(0, 0, 512, 96);
+  ctx.strokeStyle = '#5eead4';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, 496, 80);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = "700 34px 'Space Grotesk', 'Segoe UI', sans-serif";
+  ctx.fillStyle = '#eafffb';
+  ctx.fillText('TEA · SNACKS · DRINKS', 256, 50);
+  ctx.fillStyle = '#ffb066';
+  ctx.beginPath();
+  ctx.arc(34, 48, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(478, 48, 7, 0, Math.PI * 2);
+  ctx.fill();
+  return finishTexture(canvas, { aniso: 4 });
+}
+
+export function makeStickyLabelTexture(text: string, bg: string, fg: string): THREE.CanvasTexture {
+  const { canvas, ctx } = canvas2d(256, 96);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = "700 44px 'Space Grotesk', 'Segoe UI', sans-serif";
+  ctx.fillStyle = fg;
+  ctx.fillText(text, 128, 52);
+  return finishTexture(canvas, { aniso: 4 });
+}
+
+/** Soft radial blob used as cheap contact shadow / ambient occlusion under furniture. */
+export function makeSoftShadowTexture(): THREE.CanvasTexture {
+  const { canvas, ctx } = canvas2d(256, 256);
+  const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 126);
+  g.addColorStop(0, 'rgba(22, 16, 11, 0.72)');
+  g.addColorStop(0.45, 'rgba(22, 16, 11, 0.38)');
+  g.addColorStop(0.78, 'rgba(22, 16, 11, 0.1)');
+  g.addColorStop(1, 'rgba(22, 16, 11, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  return finishTexture(canvas, { srgb: false, aniso: 2 });
+}
+
+export function makeKeyboardTexture(): THREE.CanvasTexture {
+  const W = 256;
+  const H = 84;
+  const { canvas, ctx } = canvas2d(W, H);
+  ctx.fillStyle = '#2b3742';
+  ctx.fillRect(0, 0, W, H);
+  const rows = 4;
+  const cols = 13;
+  const padX = 7;
+  const padY = 7;
+  const gap = 3;
+  const kw = (W - padX * 2 - gap * (cols - 1)) / cols;
+  const kh = (H - padY * 2 - gap * (rows - 1)) / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      let x = padX + c * (kw + gap);
+      let w = kw;
+      if (r === rows - 1 && c === 3) {
+        w = kw * 4 + gap * 3;
+      }
+      if (r === rows - 1 && c > 3 && c < 8) continue;
+      ctx.fillStyle = r === 0 ? '#3a4855' : '#43515e';
+      rr(ctx, x, padY + r * (kh + gap), w, kh, 2.5);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.32)';
+      ctx.fillRect(x + 3, padY + r * (kh + gap) + 3, Math.max(2, w - 6), 1.6);
+    }
+  }
+  // Slight role-agnostic accent bar
+  ctx.fillStyle = 'rgba(94, 234, 212, 0.55)';
+  rr(ctx, W - 20, H - 11, 12, 3, 1.5);
+  ctx.fill();
+  return finishTexture(canvas, { aniso: 4 });
+}
+
+export function makeMiniTerminalTexture(accent = '#f43f5e'): THREE.CanvasTexture {
+  const W = 200;
+  const H = 320;
+  const { canvas, ctx } = canvas2d(W, H);
+  ctx.fillStyle = '#070d14';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.fillRect(0, 0, W, 26);
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(15, 13, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(230,240,250,0.7)';
+  ctx.font = "600 11px 'JetBrains Mono', monospace";
+  ctx.textBaseline = 'middle';
+  ctx.fillText('nexus-sec — tail -f', 28, 13);
+  ctx.font = "500 12px 'JetBrains Mono', monospace";
+  const palette = [accent, '#fda4af', '#fbbf24', '#7dd3fc', '#a7f3d0', 'rgba(200,215,230,0.6)'];
+  const rand = mulberry32(77);
+  for (let i = 0; i < 18; i++) {
+    const y = 44 + i * 14.5;
+    ctx.fillStyle = palette[Math.floor(rand() * palette.length)];
+    const w = 50 + rand() * 108;
+    rr(ctx, 14, y, w, 5, 2.5);
+    ctx.fill();
+  }
+  // hex stream blocks
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 7; c++) {
+      ctx.fillStyle = `rgba(244, 63, 94, ${0.12 + rand() * 0.32})`;
+      ctx.fillRect(128 + c * 9, 212 + r * 14, 5, 7);
+    }
+  }
+  return finishTexture(canvas, { aniso: 4 });
+}
+
+export function makePinboardTexture(accent: string): THREE.CanvasTexture {
+  const W = 256;
+  const H = 160;
+  const { canvas, ctx } = canvas2d(W, H);
+  ctx.fillStyle = '#efe8db';
+  ctx.fillRect(0, 0, W, H);
+  // pinned notes
+  ctx.save();
+  ctx.translate(58, 62);
+  ctx.rotate(-0.06);
+  ctx.fillStyle = accent;
+  ctx.fillRect(-34, -28, 68, 56);
+  ctx.fillStyle = 'rgba(15, 25, 35, 0.5)';
+  rr(ctx, -24, -12, 46, 5, 2.5);
+  ctx.fill();
+  rr(ctx, -24, 2, 34, 5, 2.5);
+  ctx.fill();
+  ctx.fillStyle = '#e11d48';
+  ctx.beginPath();
+  ctx.arc(0, -24, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.translate(176, 84);
+  ctx.rotate(0.08);
+  ctx.fillStyle = '#fde68a';
+  ctx.fillRect(-44, -34, 88, 68);
+  ctx.fillStyle = 'rgba(15, 25, 35, 0.45)';
+  rr(ctx, -30, -16, 58, 5, 2.5);
+  ctx.fill();
+  rr(ctx, -30, 0, 44, 5, 2.5);
+  ctx.fill();
+  rr(ctx, -30, 16, 50, 5, 2.5);
+  ctx.fill();
+  ctx.fillStyle = '#2563eb';
+  ctx.beginPath();
+  ctx.arc(0, -28, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  return finishTexture(canvas, { aniso: 4 });
+}

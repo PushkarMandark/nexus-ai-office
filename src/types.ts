@@ -1,0 +1,260 @@
+export type ThoughtKind =
+  | 'think'
+  | 'plan'
+  | 'read'
+  | 'write'
+  | 'run'
+  | 'search'
+  | 'note'
+  | 'done'
+  | 'error';
+
+export interface Thought {
+  kind: ThoughtKind;
+  text: string;
+  ts: number;
+}
+
+export interface Usage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedInputTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
+  cacheReadInputTokens?: number;
+  cacheCreationInputTokens?: number;
+  costUsd?: number | null;
+}
+
+export type MessageStatus = 'done' | 'error' | 'stopped';
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  ts: string;
+  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual';
+  from?: { agentId: string; name: string; role: string; relay?: boolean; reply?: boolean };
+  attachments?: Array<{ type: 'image'; path: string }>;
+  visual?: {
+    feedbackId?: string | null;
+    url: string;
+    title?: string;
+    description: string;
+    context?: string;
+    selector?: string;
+    tagName?: string;
+    screenshot?: string | null;
+    rect?: { x: number; y: number; width: number; height: number } | null;
+  };
+  status?: MessageStatus;
+  runId?: string;
+  modelId?: string;
+  modelLabel?: string;
+  effort?: string;
+  provider?: string;
+  durationMs?: number;
+  usage?: Usage | null;
+  steps?: Thought[];
+  relays?: RelayInfo[];
+}
+
+export interface RelayInfo {
+  to: string;
+  toName?: string;
+  task: string;
+  needsReply?: boolean;
+  status: 'queued' | 'skipped';
+  reason?: string;
+  kind?: 'relay' | 'reply';
+}
+
+export interface AgentRuntime {
+  modelId: string;
+  effort: string;
+  status: 'idle' | 'working' | 'error';
+  lastRunStatus?: 'working' | 'done' | 'error' | 'stopped' | null;
+  lastMessage: string;
+  lastThought: Thought | null;
+  lastThoughtAt: number | null;
+  lastRunAt: string | null;
+  sessions: Record<string, { id: string; updatedAt: string }>;
+}
+
+export interface Project {
+  version: number;
+  id: string;
+  name: string;
+  description: string;
+  folder: string;
+  createdAt: string;
+  updatedAt: string;
+  agents: Record<string, AgentRuntime>;
+  customAgents?: AgentDef[];
+  firedBaseAgents?: string[];
+  firedCustomAgents?: Array<{ agent: AgentDef; firedAt: string; state?: AgentRuntime | null }>;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  description: string;
+  folder: string;
+  createdAt: string;
+  updatedAt: string;
+  workingCount?: number;
+}
+
+export interface ActiveRun {
+  runId: string;
+  agentId: string;
+  text: string;
+  thought: Thought;
+  steps: Thought[];
+  startedAt: number;
+  modelId: string;
+  effort: string;
+  modelLabel: string;
+  provider: string;
+  userMessageId: string;
+  kind?: 'task' | 'handoff' | 'relay' | 'team';
+  relayDepth?: number;
+  relayBudgetRemaining?: number;
+}
+
+export interface ProjectDetailResponse {
+  project: Project;
+  chats: Record<string, ChatMessage[]>;
+  activeRuns: ActiveRun[];
+}
+
+export interface AgentDef {
+  id: string;
+  row: number;
+  col: number;
+  name: string;
+  firstName: string;
+  role: string;
+  shortRole: string;
+  tagline: string;
+  color: string;
+  skills: string[];
+  quickPrompts: string[];
+  defaultModel: string;
+  defaultEffort: string;
+  pipeline: string[];
+  github: { repo: string; why: string; label?: string }[];
+  custom?: boolean;
+  age?: number;
+  gender?: string;
+  avatarId?: string;
+  summary?: string;
+  jdTemplateId?: string | null;
+  tasks?: string[];
+  githubText?: string;
+  appearance: {
+    skin: string;
+    hair: string;
+    hairStyle: string;
+    outfit: string;
+    outfitAlt: string;
+    pants: string;
+    accent: string;
+    glasses?: boolean;
+    beard?: boolean;
+    headphones?: boolean;
+    headphonesColor?: string;
+    lanyard?: boolean;
+    hoodie?: boolean;
+    cap?: boolean;
+  };
+  charter: string;
+}
+
+export type ProviderId = 'codex' | 'claude' | 'opencode';
+
+export interface ModelDef {
+  id: string;
+  provider: ProviderId;
+  modelArg: string;
+  label: string;
+  family: string;
+  tag: string;
+  description: string;
+  efforts: string[];
+  defaultEffort: string;
+  group?: string;
+  recommended?: boolean;
+}
+
+export interface EffortDef {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+export interface ProviderMeta {
+  id: ProviderId;
+  name: string;
+  vendor: string;
+  cli: string;
+  accent: string;
+  blurb: string;
+}
+
+export interface ProviderStatus extends ProviderMeta {
+  installed: boolean;
+  authenticated: boolean;
+  ready: boolean;
+  version: string | null;
+  note: string;
+}
+
+export interface FrameItem {
+  src: string;
+  name: string;
+  caption?: string;
+}
+
+export interface FrameSequence {
+  id: string;
+  title: string;
+  fps: number;
+  notes?: string;
+  dir: string;
+  source: 'manifest' | 'auto';
+  frames: FrameItem[];
+  video?: { src: string; name: string } | null;
+}
+
+export interface AppConfig {
+  appName: string;
+  version: string;
+  mode: string;
+  platform: string;
+  sep: string;
+  workspaceRoot: string;
+  storageDir: string;
+  maxConcurrency: number;
+}
+
+export interface NexusBridge {
+  isElectron: true;
+  platform: string;
+  minimize: () => void;
+  toggleMaximize: () => void;
+  close: () => void;
+  isMaximized: () => Promise<boolean>;
+  onMaximizedChange: (cb: (maximized: boolean) => void) => () => void;
+  pickFolder: (startPath?: string) => Promise<string | null>;
+  openFolder: (folder: string) => Promise<{ ok: boolean; error?: string | null }>;
+  openExternal: (url: string) => Promise<{ ok: boolean }>;
+  getInfo: () => Promise<{ name: string; version: string; platform: string; packaged: boolean; dev: boolean; electron: string }>;
+  openReview: (options: { projectId: string; agentId: string; agentName: string; url: string; context?: string }) => Promise<{ ok: boolean; error?: string }>;
+}
+
+declare global {
+  interface Window {
+    nexus?: NexusBridge;
+  }
+}

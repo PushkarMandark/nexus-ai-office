@@ -1,0 +1,93 @@
+{
+  "name": "nexus-ai-office",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Nexus — a desktop 3D AI office where 10 specialist agents work in cubicles using local AI CLIs.",
+  "main": "electron/main.cjs",
+  "author": "Nexus",
+  "license": "MIT",
+  "scripts": {
+    "dev": "electron . --dev",
+    "build": "vite build",
+    "start": "electron .",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder --win",
+    "test:e2e": "npm run build && node scripts/e2e-sandbox.mjs",
+    "test:idle": "node scripts/e2e-idle-breaks.mjs",
+    "test:visual": "node scripts/e2e-visual-review.mjs",
+    "test:fire": "node scripts/e2e-base-fire.mjs",
+    "web": "node server/index.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.2.8",
+    "@fontsource-variable/jetbrains-mono": "^5.2.8",
+    "@fontsource-variable/space-grotesk": "^5.2.8",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "express": "^5.1.0",
+    "lucide-react": "^0.548.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.58.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  },
+  "build": {
+    "appId": "com.nexus.aioffice",
+    "productName": "Nexus AI Office",
+    "copyright": "Copyright © 2026 Nexus",
+    "asar": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server/**/*",
+      "shared/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Nexus-AI-Office-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nexus AI Office"
+    },
+    "portable": {
+      "artifactName": "Nexus-AI-Office-${version}-portable.${ext}"
+    }
+  }
+}

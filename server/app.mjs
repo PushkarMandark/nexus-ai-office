@@ -1,0 +1,618 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { detectProviders } from './cli.mjs';
+import { configureCatalog, getCatalog } from './catalog-service.mjs';
+import { resolveProjectAsset, scanProjectFrames } from './frames.mjs';
+import {
+  HttpError,
+  addEmployee,
+  agentOf,
+  createProject,
+  deleteProject,
+  detectReviewTargets,
+  fireEmployee,
+  getAllChats,
+  getProject,
+  getStoragePaths,
+  initProjectStore,
+  listProjects,
+  projectSummary,
+  resetAgentSession,
+  saveFeedbackScreenshot,
+  teamOf,
+  updateAgentConfig,
+  updateProjectMeta,
+  getStoragePaths as paths,
+} from './projects.mjs';
+import {
+  clearRelaysForProject,
+  getActiveRun,
+  getActiveRunsForProject,
+  getWorkingCount,
+  initRunManager,
+  shutdownAllRuns,
+  startAgentRun,
+  startHandoff,
+  startTeamTask,
+  stopAgentRun,
+  stopRunsForProject,
+} from './runs.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_ROOT = path.resolve(__dirname, '..');
+
+function createSseHub() {
+  /** @type {Map<string, Set<import('node:http').ServerResponse>>} */
+  const clients = new Map();
+
+  function subscribe(projectId, req, res) {
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    let set = clients.get(projectId);
+    if (!set) {
+      set = new Set();
+      clients.set(projectId, set);
+    }
+    set.add(res);
+    res.write(`data: ${JSON.stringify({ type: 'hello', activeRuns: getActiveRunsForProject(projectId) })}\n\n`);
+    req.on('close', () => {
+      const s = clients.get(projectId);
+      if (!s) return;
+      s.delete(res);
+      if (s.size === 0) clients.delete(projectId);
+    });
+  }
+
+  function broadcast(projectId, event) {
+    const set = clients.get(projectId);
+    if (!set || set.size === 0) return;
+    const payload = `data: ${JSON.stringify(event)}\n\n`;
+    for (const res of set) {
+      try {
+        res.write(payload);
+      } catch {
+        set.delete(res);
+      }
+    }
+  }
+
+  function closeProject(projectId) {
+    const set = clients.get(projectId);
+    if (!set) return;
+    for (const res of set) {
+      try {
+        res.end();
+      } catch {
+        /* ignore */
+      }
+    }
+    clients.delete(projectId);
+  }
+
+  function closeAll() {
+    for (const projectId of [...clients.keys()]) closeProject(projectId);
+  }
+
+  const heartbeat = setInterval(() => {
+    for (const set of clients.values()) {
+      for (const res of set) {
+        try {
+          res.write(': ping\n\n');
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }, 20000);
+  heartbeat.unref?.();
+
+  return { subscribe, broadcast, closeProject, closeAll, heartbeat };
+}
+
+function openFolderNative(folder) {
+  let command;
+  let args;
+  if (process.platform === 'win32') {
+    command = 'explorer.exe';
+    args = [folder];
+  } else if (process.platform === 'darwin') {
+    command = 'open';
+    args = [folder];
+  } else {
+    command = 'xdg-open';
+    args = [folder];
+  }
+  const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: false });
+  child.on('error', () => {});
+  child.unref();
+}
+
+function pickFolderWindows(startDir) {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') {
+      resolve({ path: null, unsupported: true });
+      return;
+    }
+    const script = `
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = 'Choose a workspace folder for your Nexus project'
+$d.ShowNewFolderButton = $true
+if ($env:NEXUS_START_DIR -and (Test-Path -LiteralPath $env:NEXUS_START_DIR)) { $d.SelectedPath = $env:NEXUS_START_DIR }
+$f = New-Object System.Windows.Forms.Form
+$f.TopMost = $true
+$f.ShowInTaskbar = $false
+$f.StartPosition = 'CenterScreen'
+$f.Opacity = 0
+$f.Show()
+$res = $d.ShowDialog($f)
+$f.Close()
+if ($res -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }
+`;
+    let out = '';
+    let done = false;
+    const child = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', script], {
+      env: { ...process.env, NEXUS_START_DIR: startDir || '' },
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      try {
+        child.kill();
+      } catch {
+        /* ignore */
+      }
+      resolve({ path: null, timeout: true });
+    }, 5 * 60 * 1000);
+    child.stdout.on('data', (c) => (out += c.toString('utf8')));
+    child.on('error', () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ path: null, error: true });
+    });
+    child.on('close', () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      const picked = out.trim();
+      resolve({ path: picked || null });
+    });
+  });
+}
+
+/**
+ * Start the Nexus API + UI server.
+ * Electron main calls this in-process; `server/index.mjs` can also run it standalone.
+ */
+export async function startNexusServer({
+  dev = false,
+  port = 0,
+  host = '127.0.0.1',
+  storageDir,
+  mode = 'web',
+  version = '1.0.0',
+} = {}) {
+  const pathsInfo = getStoragePaths();
+  void pathsInfo;
+  const effectiveStorage = storageDir || process.env.NEXUS_STORAGE_DIR || path.join(APP_ROOT, 'data');
+  configureCatalog({ storageDir: effectiveStorage });
+  initProjectStore({ appRoot: APP_ROOT, storageDir: effectiveStorage });
+  const sse = createSseHub();
+  initRunManager({ broadcast: sse.broadcast });
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '24mb' }));
+
+  // API responses should never be cached by the Chromium HTTP cache.
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  /* ----------------------------- meta ----------------------------- */
+  app.get('/api/health', (req, res) => {
+    res.json({ ok: true, name: 'Nexus AI Office', version, mode });
+  });
+
+  app.get('/api/config', (req, res) => {
+    const p = paths();
+    res.json({
+      appName: 'Nexus AI Office',
+      version,
+      mode,
+      platform: process.platform,
+      sep: path.sep,
+      workspaceRoot: p.workspacesDir,
+      storageDir: p.storageDir,
+      maxConcurrency: Number(process.env.NEXUS_MAX_CONCURRENCY || 5),
+    });
+  });
+
+  // Live model catalog: auto-discovered from the installed Codex, Claude and OpenCode CLIs.
+  app.get('/api/catalog', async (req, res) => {
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    res.json(await getCatalog({ refresh }));
+  });
+
+  app.get('/api/providers', async (req, res) => {
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const catalog = await getCatalog({ refresh });
+    res.json({ providers: catalog.providers, updatedAt: catalog.updatedAt });
+  });
+
+  /* --------------------------- projects --------------------------- */
+  app.get('/api/projects', (req, res) => {
+    const projects = listProjects().map((p) => ({ ...p, workingCount: getWorkingCount(p.id) }));
+    res.json({ projects });
+  });
+
+  app.post('/api/projects', (req, res) => {
+    const body = req.body || {};
+    const project = createProject({
+      name: body.name,
+      description: body.description,
+      folder: body.folder,
+    });
+    res.status(201).json({ project: { ...projectSummary(project), workingCount: 0 } });
+  });
+
+  app.get('/api/projects/:id', (req, res) => {
+    const project = getProject(req.params.id);
+    const activeRuns = getActiveRunsForProject(project.id);
+    const activeIds = new Set(activeRuns.map((r) => r.agentId));
+    // Keep agent statuses truthful even if a previous process left something behind.
+    for (const agent of teamOf(project)) {
+      const st = project.agents[agent.id];
+      if (!st) continue;
+      if (activeIds.has(agent.id)) st.status = 'working';
+      else if (st.status === 'working') st.status = 'idle';
+    }
+    res.json({
+      project,
+      chats: getAllChats(project),
+      activeRuns,
+    });
+  });
+
+  app.patch('/api/projects/:id', (req, res) => {
+    const project = getProject(req.params.id);
+    const body = req.body || {};
+    let agent = null;
+    if (body.agent && body.agent.id) {
+      const agentId = body.agent.id;
+      if (body.agent.modelId !== undefined || body.agent.effort !== undefined) {
+        agent = updateAgentConfig(project, agentId, {
+          modelId: body.agent.modelId,
+          effort: body.agent.effort,
+        });
+      }
+    } else if (body.name !== undefined || body.description !== undefined) {
+      updateProjectMeta(project, { name: body.name, description: body.description });
+    }
+    res.json({
+      project: { ...projectSummary(project), workingCount: getWorkingCount(project.id) },
+      agent,
+    });
+  });
+
+  app.delete('/api/projects/:id', (req, res) => {
+    const project = getProject(req.params.id);
+    clearRelaysForProject(project.id);
+    stopRunsForProject(project.id);
+    deleteProject(project.id);
+    sse.closeProject(project.id);
+    res.json({ ok: true, removedId: project.id, folder: project.folder });
+  });
+
+  app.post('/api/projects/:id/employees', (req, res) => {
+    const project = getProject(req.params.id);
+    const result = addEmployee(project, req.body || {});
+    res.status(201).json({
+      project,
+      agent: result.agent,
+      state: result.state,
+      summary: { ...projectSummary(project), workingCount: getWorkingCount(project.id) },
+    });
+  });
+
+  app.delete('/api/projects/:id/employees/:agentId', (req, res) => {
+    const project = getProject(req.params.id);
+    const { agentId } = req.params;
+    if (getActiveRun(project.id, agentId)) {
+      throw new HttpError(409, 'Stop this employee’s current run before letting them go.');
+    }
+    const result = fireEmployee(project, agentId);
+    res.json({
+      project,
+      firedAgent: result.agent,
+      wasBase: result.wasBase,
+      firedAt: result.firedAt,
+      summary: { ...projectSummary(project), workingCount: getWorkingCount(project.id) },
+    });
+  });
+
+  app.get('/api/projects/:id/review-targets', (req, res) => {
+    const project = getProject(req.params.id);
+    res.json({ targets: detectReviewTargets(project) });
+  });
+
+  app.post('/api/projects/:id/frontend-feedback', (req, res) => {
+    const project = getProject(req.params.id);
+    const body = req.body || {};
+    const agentId = String(body.agentId || 'frontend');
+    const agent = agentOf(project, agentId);
+    if (!agent) throw new HttpError(404, 'Unknown team member.');
+    const description = String(body.description || '').trim();
+    if (description.length < 3) throw new HttpError(400, 'Describe the UI issue you marked so the agent knows what to fix.');
+    if (description.length > 4000) throw new HttpError(400, 'Feedback description must be 4,000 characters or fewer.');
+    const url = String(body.url || '').trim();
+    if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'Visual feedback needs a valid local app URL (http/https).');
+    if (getActiveRun(project.id, agentId)) {
+      throw new HttpError(409, `${agent.firstName} is already working on something. Wait for the current run to finish, then send the marked issue.`);
+    }
+    const rect = body.rect && typeof body.rect === 'object' ? body.rect : null;
+    const element = body.element && typeof body.element === 'object' ? body.element : null;
+    const context = String(body.context || '').trim().slice(0, 2000);
+    const title = String(body.title || '').trim().slice(0, 160);
+    const viewport = body.viewport && typeof body.viewport === 'object' ? body.viewport : null;
+    const selector = String(body.selector || element?.selector || '').trim().slice(0, 400);
+
+    const rx = rect ? [rect.x, rect.y, rect.width, rect.height].map((v) => Number(v)) : null;
+    const hasRect = rx && rx.every((v) => Number.isFinite(v)) && rx[2] > 0 && rx[3] > 0;
+    const rectText = hasRect ? `top-left (${Math.round(rx[0])}, ${Math.round(rx[1])}) px, size ${Math.round(rx[2])} × ${Math.round(rx[3])} px` : 'not specified';
+    const vpText = viewport && Number.isFinite(Number(viewport.width)) ? `${Math.round(viewport.width)} × ${Math.round(viewport.height)} px` : '';
+
+    const saved = saveFeedbackScreenshot(project, body.screenshotDataUrl);
+
+    const lines = [
+      `Visual UI feedback from the founder on the running app at ${url}${title ? ` — page title: "${title}"` : ''}.`,
+      context ? `Founder's original note in chat: "${context}"` : '',
+      `Issue description (what is wrong / what to change):\n${description}`,
+      `Marked region (browser viewport coordinates): ${rectText}${vpText ? ` · viewport ${vpText}` : ''}.`,
+    ];
+    if (element) {
+      const meta = [];
+      if (element.tagName) meta.push(`tag: <${String(element.tagName).toLowerCase()}>`);
+      if (element.id) meta.push(`id: #${String(element.id).slice(0, 80)}`);
+      if (element.className) meta.push(`classes: .${String(element.className).split(/\s+/).filter(Boolean).slice(0, 8).join('.')}`);
+      if (element.role || element.ariaLabel) meta.push(`role/aria: ${String(element.role || element.ariaLabel).slice(0, 100)}`);
+      if (element.textSnippet) meta.push(`visible text: "${String(element.textSnippet).replace(/\s+/g, ' ').slice(0, 220)}"`);
+      if (selector) meta.push(`CSS selector: ${selector}`);
+      if (element.outerHTML) meta.push(`HTML snippet:\n${String(element.outerHTML).slice(0, 1200)}`);
+      if (meta.length) lines.push(`Selected element under the marked region:\n- ${meta.join('\n- ')}`);
+    } else if (selector) {
+      lines.push(`CSS selector: ${selector}`);
+    }
+    lines.push(
+      saved
+        ? `Annotated screenshot saved in the workspace at: ${saved.absPath} (relative path: ${saved.relPath}). Inspect this screenshot, locate the exact element/component in the frontend code, and fix the visual problem.`
+        : 'No annotated screenshot was attached; rely on the URL, selector, coordinates and description above.'
+    );
+    lines.push(
+      'Please: (1) open/inspect the relevant frontend code, (2) reproduce the issue from the marked region and element metadata, (3) fix it cleanly without breaking other UI, (4) verify (restart/build/screenshot/test as appropriate), and (5) reply concisely with what you changed and how the founder can verify it.'
+    );
+
+    const extraUserMessage = {
+      ...(saved ? { attachments: [{ type: 'image', path: saved.relPath }] } : {}),
+      visual: {
+        feedbackId: saved?.feedbackId || null,
+        url,
+        title,
+        description,
+        context,
+        selector,
+        tagName: element?.tagName ? String(element.tagName) : '',
+        screenshot: saved?.relPath || null,
+        rect: hasRect ? { x: rx[0], y: rx[1], width: rx[2], height: rx[3] } : null,
+      },
+    };
+    const result = startAgentRun(project, agentId, {
+      message: lines.filter(Boolean).join('\n\n'),
+      kind: 'visual',
+      extraUserMessage,
+    });
+    res.status(202).json({ ...result, feedbackId: saved?.feedbackId || null, screenshot: saved?.relPath || null });
+  });
+
+  app.get('/api/projects/:id/frames', (req, res) => {
+    const project = getProject(req.params.id);
+    res.json({ sequences: scanProjectFrames(project), scannedAt: new Date().toISOString() });
+  });
+
+  app.get('/api/projects/:id/asset', (req, res) => {
+    const project = getProject(req.params.id);
+    const abs = resolveProjectAsset(project, String(req.query.path || ''));
+    if (!abs) throw new HttpError(404, 'Frame asset not found.');
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(abs, (err) => {
+      if (err && !res.headersSent) res.status(404).end();
+    });
+  });
+
+  /* ----------------------------- runs ----------------------------- */
+  app.post('/api/projects/:id/agents/:agentId/run', (req, res) => {
+    const project = getProject(req.params.id);
+    const result = startAgentRun(project, req.params.agentId, {
+      message: req.body?.message,
+      kind: 'task',
+    });
+    res.status(202).json(result);
+  });
+
+  app.post('/api/projects/:id/agents/:agentId/stop', (req, res) => {
+    const project = getProject(req.params.id);
+    if (!agentOf(project, req.params.agentId)) throw new HttpError(404, 'Unknown team member.');
+    const stopped = stopAgentRun(project.id, req.params.agentId);
+    res.json({ stopped });
+  });
+
+  app.post('/api/projects/:id/agents/:agentId/reset-session', (req, res) => {
+    const project = getProject(req.params.id);
+    if (getActiveRun(project.id, req.params.agentId)) {
+      throw new HttpError(409, 'Stop the current run before starting a fresh session.');
+    }
+    const result = resetAgentSession(project, req.params.agentId);
+    res.json(result);
+  });
+
+  app.post('/api/projects/:id/handoff', (req, res) => {
+    const project = getProject(req.params.id);
+    const { fromAgentId, toAgentId } = req.body || {};
+    const result = startHandoff(project, fromAgentId, toAgentId);
+    res.status(202).json(result);
+  });
+
+  app.post('/api/projects/:id/team-task', (req, res) => {
+    const project = getProject(req.params.id);
+    const { message, leadAgentId } = req.body || {};
+    const result = startTeamTask(project, message, leadAgentId || 'pm');
+    res.status(202).json(result);
+  });
+
+  app.get('/api/projects/:id/events', (req, res) => {
+    getProject(req.params.id);
+    sse.subscribe(req.params.id, req, res);
+  });
+
+  /* --------------------------- desktop helpers -------------------- */
+  app.post('/api/projects/:id/open-folder', (req, res) => {
+    const project = getProject(req.params.id);
+    openFolderNative(project.folder);
+    res.json({ ok: true, folder: project.folder });
+  });
+
+  app.post('/api/browse-folder', async (req, res) => {
+    const picked = await pickFolderWindows(req.body?.start || '');
+    if (picked.unsupported) {
+      throw new HttpError(501, 'The native folder picker is only available in the desktop app. Type the folder path instead.');
+    }
+    res.json(picked);
+  });
+
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
+  // JSON error handler: turns HttpError / validation / filesystem failures into friendly messages.
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = Number(err?.status) || (err?.type === 'entity.too.large' ? 413 : err?.type === 'entity.parse.failed' ? 400 : err?.code === 'ENOENT' ? 404 : 500);
+    if (err?.type === 'entity.too.large') {
+      res.status(413).json({ error: 'The annotated screenshot was too large to upload. Try marking a smaller window or lower display scale.' });
+      return;
+    }
+    if (status >= 500) console.error('[nexus] request error:', err);
+    res.status(status).json({ error: err?.message || 'Something went wrong on the local Nexus service.', ...(err?.extra || {}) });
+  });
+
+  /* --------------------------- frontend --------------------------- */
+  const distDir = path.join(APP_ROOT, 'dist');
+  const indexHtml = path.join(distDir, 'index.html');
+  const canServeProd = fs.existsSync(indexHtml);
+  let vite = null;
+  const useDevMiddleware = dev || !canServeProd;
+
+  if (useDevMiddleware) {
+    const { createServer: createViteServer } = await import('vite');
+    const httpServer = http.createServer(app);
+    vite = await createViteServer({
+      root: APP_ROOT,
+      appType: 'custom',
+      server: {
+        middlewareMode: true,
+        hmr: { server: httpServer },
+      },
+    });
+    app.use(vite.middlewares);
+    app.use(async (req, res, next) => {
+      if (req.method !== 'GET') return next();
+      try {
+        const template = fs.readFileSync(path.join(APP_ROOT, 'index.html'), 'utf8');
+        const html = await vite.transformIndexHtml(req.originalUrl, template);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(html);
+      } catch (err) {
+        vite.ssrFixStacktrace?.(err);
+        next(err);
+      }
+    });
+    await new Promise((resolve, reject) => {
+      httpServer.once('error', reject);
+      httpServer.listen(port, host, () => resolve());
+    });
+    const address = httpServer.address();
+    const actualPort = typeof address === 'object' && address ? address.port : port;
+    return {
+      url: `http://${host}:${actualPort}`,
+      port: actualPort,
+      app,
+      close: async () => {
+        clearInterval(sse.heartbeat);
+        sse.closeAll();
+        shutdownAllRuns();
+        try {
+          await vite.close();
+        } catch {
+          /* ignore */
+        }
+        const closed = new Promise((resolve) => httpServer.close(() => resolve()));
+        httpServer.closeAllConnections?.();
+        await closed;
+      },
+    };
+  }
+
+  // Production: serve the built Vite bundle with a strict CSP.
+  app.use(
+    express.static(distDir, {
+      index: false,
+      setHeaders(res, filePath) {
+        if (/\.(?:js|css|woff2?|png|svg|jpg|webp)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    })
+  );
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    );
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(indexHtml);
+  });
+
+  const httpServer = http.createServer(app);
+  await new Promise((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(port, host, () => resolve());
+  });
+  const address = httpServer.address();
+  const actualPort = typeof address === 'object' && address ? address.port : port;
+  return {
+    url: `http://${host}:${actualPort}`,
+    port: actualPort,
+    app,
+    close: async () => {
+      clearInterval(sse.heartbeat);
+      sse.closeAll();
+      shutdownAllRuns();
+      const closed = new Promise((resolve) => httpServer.close(() => resolve()));
+      httpServer.closeAllConnections?.();
+      await closed;
+    },
+  };
+}

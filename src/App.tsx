@@ -1,0 +1,1010 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
+import { AGENTS, MODELS } from './agents';
+import { api } from './api';
+import type {
+  ActiveRun,
+  AgentDef,
+  AgentRuntime,
+  AppConfig,
+  ChatMessage,
+  ModelDef,
+  Project,
+  ProjectSummary,
+  ProviderStatus,
+} from './types';
+import { OfficeScene, type FocusRequest } from './three/OfficeScene';
+import { WindowBar } from './components/WindowBar';
+import { Sidebar } from './components/Sidebar';
+import { Topbar } from './components/Topbar';
+import { AgentPanel } from './components/AgentPanel';
+import { NewProjectModal } from './components/NewProjectModal';
+import { NewEmployeeModal } from './components/NewEmployeeModal';
+import { TeamTaskModal } from './components/TeamTaskModal';
+import { FrameStudio } from './components/FrameStudio';
+import { VisualReviewModal } from './components/VisualReviewModal';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { WelcomeOverlay } from './components/WelcomeOverlay';
+import { Toasts, type ToastItem, type ToastKind } from './components/Toast';
+
+function emptyChats(): Record<string, ChatMessage[]> {
+  return Object.fromEntries(AGENTS.map((a) => [a.id, [] as ChatMessage[]]));
+}
+
+export default function App() {
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [providersLoading, setProvidersLoading] = useState(false);
+  const [models, setModels] = useState<ModelDef[]>(MODELS);
+  const [catalogUpdatedAt, setCatalogUpdatedAt] = useState('');
+
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
+  const [chats, setChats] = useState<Record<string, ChatMessage[]>>({});
+  const [runs, setRuns] = useState<Record<string, ActiveRun>>({});
+
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<FocusRequest>({ agentId: null, nonce: 1 });
+  const [showNewProject, setShowNewProject] = useState(false);
+  const [showAddEmployee, setShowAddEmployee] = useState(false);
+  const [showTeamTask, setShowTeamTask] = useState(false);
+  const [showFrames, setShowFrames] = useState(false);
+  const [frameCount, setFrameCount] = useState(0);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [ghosts, setGhosts] = useState<Array<{ agent: AgentDef; state: AgentRuntime }>>([]);
+  const [fireTargetId, setFireTargetId] = useState<string | null>(null);
+  const [firing, setFiring] = useState(false);
+  const [visualReview, setVisualReview] = useState<{ agentId: string; context: string } | null>(null);
+  const [draftClearToken, setDraftClearToken] = useState(0);
+  const ghostTimers = useRef<Map<string, number>>(new Map());
+
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1040);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [showOverlays, setShowOverlays] = useState(true);
+
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastSeq = useRef(0);
+
+  const [booting, setBooting] = useState(true);
+  const [bootError, setBootError] = useState('');
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [detailReload, setDetailReload] = useState(0);
+
+  const activeIdRef = useRef<string | null>(null);
+  const teamMapRef = useRef<Record<string, AgentDef>>(Object.fromEntries(AGENTS.map((a) => [a.id, a])));
+  const esRef = useRef<EventSource | null>(null);
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  const activeProject = project && project.id === activeId ? project : null;
+  const team = useMemo<AgentDef[]>(() => {
+    const fired = new Set(activeProject?.firedBaseAgents || []);
+    return [...AGENTS.filter((a) => !fired.has(a.id)), ...(activeProject?.customAgents || [])];
+  }, [activeProject?.customAgents, activeProject?.firedBaseAgents]);
+  const teamMap = useMemo<Record<string, AgentDef>>(
+    () => Object.fromEntries(team.map((a) => [a.id, a])),
+    [team]
+  );
+  teamMapRef.current = teamMap;
+
+  const notify = useCallback((text: string, kind: ToastKind = 'info') => {
+    const id = ++toastSeq.current;
+    setToasts((prev) => [...prev.slice(-3), { id, kind, text }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, kind === 'error' ? 6500 : 4600);
+  }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const clearGhosts = useCallback(() => {
+    for (const timer of ghostTimers.current.values()) window.clearTimeout(timer);
+    ghostTimers.current.clear();
+    setGhosts([]);
+  }, []);
+
+  const bumpProject = useCallback((pid: string, updatedAt?: string) => {
+    setProjects((prev) =>
+      prev.map((p) => (p.id === pid ? { ...p, updatedAt: updatedAt || new Date().toISOString() } : p))
+    );
+  }, []);
+
+  /* ----------------------------- boot ----------------------------- */
+  const boot = useCallback(async () => {
+    setBooting(true);
+    setBootError('');
+    try {
+      const [cfg, list, catalog] = await Promise.all([api.config(), api.listProjects(), api.catalog(false)]);
+      setConfig(cfg);
+      setProviders(catalog.providers);
+      setModels(catalog.models);
+      setCatalogUpdatedAt(catalog.updatedAt);
+      setProjects(list.projects);
+      setActiveId((prev) => {
+        if (prev && list.projects.some((p) => p.id === prev)) return prev;
+        return list.projects[0]?.id ?? null;
+      });
+    } catch (err) {
+      setBootError(err instanceof Error ? err.message : 'Could not reach the local Nexus service.');
+    } finally {
+      setBooting(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void boot();
+  }, [boot]);
+
+  const refreshProviders = useCallback(async () => {
+    setProvidersLoading(true);
+    try {
+      const res = await api.catalog(true);
+      setProviders(res.providers);
+      setModels(res.models);
+      setCatalogUpdatedAt(res.updatedAt);
+      const clis = res.providers.filter((p) => p.ready).length;
+      notify(`CLIs & model catalog refreshed — ${res.models.length} models across ${clis} connected CLI${clis === 1 ? '' : 's'}.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not refresh CLIs and models.', 'error');
+    } finally {
+      setProvidersLoading(false);
+    }
+  }, [notify]);
+
+  // Keep the live CLI/model catalog fresh automatically (poll + focus) without blocking the UI.
+  useEffect(() => {
+    let alive = true;
+    const refresh = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        const res = await api.catalog(false);
+        if (!alive) return;
+        setProviders(res.providers);
+        setModels(res.models);
+        setCatalogUpdatedAt(res.updatedAt);
+      } catch {
+        /* keep the last known catalog */
+      }
+    };
+    const timer = window.setInterval(refresh, 120000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+
+  /* --------------------- active project + SSE --------------------- */
+  const applyRunStarted = useCallback((pid: string, run: ActiveRun, userMessage: ChatMessage) => {
+    setRuns((prev) => {
+      if (prev[run.agentId]?.runId === run.runId) return prev;
+      return { ...prev, [run.agentId]: run };
+    });
+    setChats((prev) => {
+      const list = prev[run.agentId] || [];
+      if (list.some((m) => m.id === userMessage.id)) return prev;
+      return { ...prev, [run.agentId]: [...list, userMessage] };
+    });
+    setProject((prev) => {
+      if (!prev || prev.id !== pid) return prev;
+      const st = prev.agents[run.agentId];
+      if (!st) return prev;
+      return {
+        ...prev,
+        agents: {
+          ...prev.agents,
+          [run.agentId]: {
+            ...st,
+            status: 'working',
+            lastRunStatus: 'working',
+            lastThought: run.thought,
+            lastThoughtAt: run.thought.ts,
+          },
+        },
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    const pid = activeId;
+    if (esRef.current) {
+      esRef.current.close();
+      esRef.current = null;
+    }
+    if (!pid) {
+      setProject(null);
+      setChats({});
+      setRuns({});
+      setFrameCount(0);
+      setShowFrames(false);
+      setShowTeamTask(false);
+      setShowAddEmployee(false);
+      setFireTargetId(null);
+      setVisualReview(null);
+      clearGhosts();
+      setDetailLoading(false);
+      setDetailError('');
+      return;
+    }
+
+    let cancelled = false;
+    let es: EventSource | null = null;
+    let openCount = 0;
+    setDetailLoading(true);
+    setDetailError('');
+    setProject(null);
+    setChats({});
+    setRuns({});
+    setFrameCount(0);
+
+    const refreshFrames = () => {
+      api
+        .frames(pid)
+        .then((res) => {
+          if (!cancelled) setFrameCount(res.sequences.length);
+        })
+        .catch(() => {});
+    };
+
+    const load = async (isReconnect = false) => {
+      try {
+        const res = await api.getProject(pid);
+        if (cancelled) return;
+        setProject(res.project);
+        setChats({ ...emptyChats(), ...res.chats });
+        setRuns(Object.fromEntries(res.activeRuns.map((r) => [r.agentId, r])));
+        setDetailError('');
+        refreshFrames();
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : 'Could not load the project.';
+        if (isReconnect) notify(msg, 'error');
+        else setDetailError(msg);
+      } finally {
+        if (!cancelled) setDetailLoading(false);
+      }
+    };
+
+    const connect = () => {
+      es = new EventSource(`/api/projects/${encodeURIComponent(pid)}/events`);
+      esRef.current = es;
+      es.onopen = () => {
+        openCount += 1;
+        // After an automatic reconnect, re-sync anything missed while offline.
+        if (openCount > 1) void load(true);
+      };
+      es.onmessage = (e) => {
+        if (cancelled) return;
+        let ev: any;
+        try {
+          ev = JSON.parse(e.data);
+        } catch {
+          return;
+        }
+        if (!ev || !ev.type) return;
+
+        if (ev.type === 'run:started') {
+          applyRunStarted(pid, ev.run, ev.userMessage);
+          if (ev.userMessage?.kind === 'visual') setDraftClearToken((n) => n + 1);
+          bumpProject(pid, ev.projectUpdatedAt);
+          return;
+        }
+        if (ev.type === 'thought') {
+          const { agentId, runId, thought } = ev;
+          setRuns((prev) => {
+            const r = prev[agentId];
+            if (!r || r.runId !== runId) return prev;
+            if (r.thought && r.thought.ts === thought.ts && r.thought.text === thought.text) return prev;
+            return { ...prev, [agentId]: { ...r, thought, steps: [...r.steps, thought] } };
+          });
+          setProject((prev) => {
+            if (!prev || prev.id !== pid) return prev;
+            const st = prev.agents[agentId];
+            if (!st) return prev;
+            return {
+              ...prev,
+              agents: { ...prev.agents, [agentId]: { ...st, lastThought: thought, lastThoughtAt: thought.ts } },
+            };
+          });
+          return;
+        }
+        if (ev.type === 'run:delta') {
+          const { agentId, runId, delta } = ev;
+          setRuns((prev) => {
+            const r = prev[agentId];
+            if (!r || r.runId !== runId) return prev;
+            return { ...prev, [agentId]: { ...r, text: r.text + delta } };
+          });
+          return;
+        }
+        if (ev.type === 'run:done') {
+          const { agentId, runId, status, message, agent, projectUpdatedAt } = ev;
+          setRuns((prev) => {
+            const r = prev[agentId];
+            if (!r) return prev;
+            if (r.runId !== runId) return prev;
+            const next = { ...prev };
+            delete next[agentId];
+            return next;
+          });
+          setChats((prev) => {
+            const list = prev[agentId] || [];
+            if (list.some((m) => m.id === message.id)) return prev;
+            return { ...prev, [agentId]: [...list, message] };
+          });
+          setProject((prev) => {
+            if (!prev || prev.id !== pid) return prev;
+            if (!prev.agents[agentId]) return prev;
+            return {
+              ...prev,
+              updatedAt: projectUpdatedAt || prev.updatedAt,
+              agents: { ...prev.agents, [agentId]: agent },
+            };
+          });
+          bumpProject(pid, projectUpdatedAt);
+          refreshFrames();
+          if (status === 'error') {
+            notify(`${teamMapRef.current[agentId]?.firstName || 'An agent'}'s run hit a snag — open the chat for details.`, 'error');
+          }
+          return;
+        }
+        if (ev.type === 'relay:dispatched') {
+          const from = teamMapRef.current[ev.fromAgentId];
+          const to = teamMapRef.current[ev.toAgentId];
+          if (from && to) {
+            notify(`${from.firstName} ${ev.kind === 'reply' ? '↩' : '↪'} ${to.firstName} · ${ev.task}`, 'info');
+          }
+          bumpProject(pid, ev.projectUpdatedAt);
+          return;
+        }
+        if (ev.type === 'relay:failed') {
+          const from = teamMapRef.current[ev.fromAgentId];
+          const to = teamMapRef.current[ev.toAgentId];
+          if (from && to) {
+            notify(`Couldn't deliver ${from.firstName}'s relay to ${to.firstName}: ${ev.error}`, 'error');
+          }
+          return;
+        }
+      };
+      es.onerror = () => {
+        // EventSource retries automatically; onopen above re-syncs after reconnect.
+      };
+    };
+
+    void load(false).then(() => {
+      if (!cancelled) connect();
+    });
+
+    return () => {
+      cancelled = true;
+      if (es) es.close();
+      if (esRef.current === es) esRef.current = null;
+    };
+  }, [activeId, detailReload, applyRunStarted, bumpProject, notify, clearGhosts]);
+
+  /* --------------------------- navigation ------------------------- */
+  const closePanel = useCallback(() => {
+    setSelectedAgentId(null);
+    setFocus((prev) => ({ agentId: null, nonce: prev.nonce + 1 }));
+  }, []);
+
+  const goOverview = useCallback(() => {
+    setSelectedAgentId(null);
+    setAutoRotate(false);
+    setFocus((prev) => ({ agentId: null, nonce: prev.nonce + 1 }));
+  }, []);
+
+  const selectProject = useCallback((id: string) => {
+    if (activeIdRef.current === id) {
+      setSelectedAgentId(null);
+      setAutoRotate(false);
+      setFocus((prev) => ({ agentId: null, nonce: prev.nonce + 1 }));
+      return;
+    }
+    setSelectedAgentId(null);
+    setAutoRotate(false);
+    setShowAddEmployee(false);
+    setShowFrames(false);
+    setShowTeamTask(false);
+    setFireTargetId(null);
+    setVisualReview(null);
+    clearGhosts();
+    setProject(null);
+    setChats({});
+    setRuns({});
+    setDetailError('');
+    setFocus((prev) => ({ agentId: null, nonce: prev.nonce + 1 }));
+    setActiveId(id);
+  }, [clearGhosts]);
+
+  const selectAgent = useCallback((agentId: string) => {
+    if (!teamMapRef.current[agentId]) return;
+    setSelectedAgentId(agentId);
+    setAutoRotate(false);
+    setFocus((prev) => ({ agentId, nonce: prev.nonce + 1 }));
+  }, []);
+
+  /* --------------------------- projects --------------------------- */
+  const handleCreateProject = useCallback(
+    async (body: { name: string; description: string; folder: string }) => {
+      const res = await api.createProject(body);
+      const summary = res.project;
+      setProjects((prev) => [summary, ...prev.filter((p) => p.id !== summary.id)]);
+      setShowNewProject(false);
+      setSelectedAgentId(null);
+      setAutoRotate(false);
+      setShowFrames(false);
+      setShowTeamTask(false);
+      setShowAddEmployee(false);
+      setFireTargetId(null);
+      setVisualReview(null);
+      clearGhosts();
+      setFrameCount(0);
+      setFocus((prev) => ({ agentId: null, nonce: prev.nonce + 1 }));
+      setActiveId(summary.id);
+      notify(`“${summary.name}” is ready — folder created at ${summary.folder}`, 'success');
+    },
+    [notify, clearGhosts]
+  );
+
+  const browseFolder = useCallback(async (start: string) => {
+    if (window.nexus?.pickFolder) return await window.nexus.pickFolder(start);
+    const res = await api.browseFolderApi(start);
+    return res.path || null;
+  }, []);
+
+  const confirmDelete = useCallback(async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await api.deleteProject(deleteTarget.id);
+      const remaining = projects.filter((p) => p.id !== deleteTarget.id);
+      setProjects(remaining);
+      const wasActive = activeIdRef.current === deleteTarget.id;
+      const removedName = deleteTarget.name;
+      const removedFolder = deleteTarget.folder;
+      setDeleteTarget(null);
+      if (wasActive) {
+        const nextId = remaining[0]?.id ?? null;
+        setActiveId(nextId);
+        setProject(null);
+        setChats({});
+        setRuns({});
+        setFrameCount(0);
+        setShowFrames(false);
+        setShowTeamTask(false);
+        setShowAddEmployee(false);
+        setFireTargetId(null);
+        setVisualReview(null);
+        clearGhosts();
+        setSelectedAgentId(null);
+        setAutoRotate(false);
+        setFocus((prev) => ({ agentId: null, nonce: prev.nonce + 1 }));
+      }
+      notify(`Removed “${removedName}” from Nexus. Your files stay safe in ${removedFolder}.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not remove the project.', 'error');
+    } finally {
+      setDeleting(false);
+    }
+  }, [deleteTarget, deleting, projects, notify, clearGhosts]);
+
+  /* ------------------------- agent actions ------------------------- */
+  const handleSend = useCallback(
+    async (agentId: string, message: string) => {
+      const pid = activeIdRef.current;
+      if (!pid) throw new Error('No active project.');
+      const res = await api.runAgent(pid, agentId, message);
+      if (activeIdRef.current === pid) {
+        applyRunStarted(pid, res.run, res.userMessage);
+      }
+    },
+    [applyRunStarted]
+  );
+
+  const handleStop = useCallback(async (agentId: string) => {
+    const pid = activeIdRef.current;
+    if (!pid) return false;
+    const res = await api.stopAgent(pid, agentId);
+    return res.stopped;
+  }, []);
+
+  const handleUpdateConfig = useCallback(
+    async (agentId: string, patch: { modelId?: string; effort?: string }) => {
+      const pid = activeIdRef.current;
+      if (!pid) throw new Error('No active project.');
+      const previous: AgentRuntime | null = project?.id === pid ? project.agents[agentId] || null : null;
+      // Optimistic update so selects respond instantly.
+      setProject((prev) => {
+        if (!prev || prev.id !== pid) return prev;
+        const st = prev.agents[agentId];
+        if (!st) return prev;
+        const nextModel = models.find((m) => m.id === (patch.modelId || st.modelId));
+        const nextEffort = patch.effort || st.effort;
+        return {
+          ...prev,
+          agents: {
+            ...prev.agents,
+            [agentId]: { ...st, modelId: nextModel ? nextModel.id : st.modelId, effort: nextEffort },
+          },
+        };
+      });
+      try {
+        const res = await api.patchAgent(pid, agentId, patch);
+        if (activeIdRef.current !== pid) return;
+        setProject((prev) => {
+          if (!prev || prev.id !== pid) return prev;
+          return { ...prev, agents: { ...prev.agents, [agentId]: res.agent } };
+        });
+        if (res.project?.updatedAt) bumpProject(pid, res.project.updatedAt);
+      } catch (err) {
+        if (previous && activeIdRef.current === pid) {
+          const restore = previous;
+          setProject((prev) => {
+            if (!prev || prev.id !== pid) return prev;
+            return { ...prev, agents: { ...prev.agents, [agentId]: restore } };
+          });
+        }
+        throw err;
+      }
+    },
+    [project, models, bumpProject]
+  );
+
+  const handleResetSession = useCallback(
+    async (agentId: string) => {
+      const pid = activeIdRef.current;
+      if (!pid) throw new Error('No active project.');
+      const res = await api.resetSession(pid, agentId);
+      if (activeIdRef.current !== pid) return;
+      setProject((prev) => {
+        if (!prev || prev.id !== pid) return prev;
+        return { ...prev, agents: { ...prev.agents, [agentId]: res.agent } };
+      });
+      const first = teamMapRef.current[agentId]?.firstName || 'Your agent';
+      notify(
+        res.reset
+          ? `${first} will start a fresh CLI session on the next task — role and project brief are sent once.`
+          : `${first} is already on a fresh CLI session.`,
+        res.reset ? 'success' : 'info'
+      );
+    },
+    [notify]
+  );
+
+  const handleHandoff = useCallback(
+    async (fromAgentId: string, toAgentId: string) => {
+      const pid = activeIdRef.current;
+      if (!pid) throw new Error('No active project.');
+      const res = await api.handoff(pid, fromAgentId, toAgentId);
+      if (activeIdRef.current !== pid) return;
+      applyRunStarted(pid, res.run, res.userMessage);
+      setSelectedAgentId(toAgentId);
+      setAutoRotate(false);
+      setFocus((prev) => ({ agentId: toAgentId, nonce: prev.nonce + 1 }));
+    },
+    [applyRunStarted]
+  );
+
+  const handleTeamTask = useCallback(
+    async (message: string, leadAgentId: string) => {
+      const pid = activeIdRef.current;
+      if (!pid) throw new Error('No active project.');
+      const res = await api.teamTask(pid, message, leadAgentId);
+      if (activeIdRef.current !== pid) return;
+      applyRunStarted(pid, res.run, res.userMessage);
+      setShowTeamTask(false);
+      setSelectedAgentId(res.run.agentId);
+      setAutoRotate(false);
+      setFocus((prev) => ({ agentId: res.run.agentId, nonce: prev.nonce + 1 }));
+    },
+    [applyRunStarted]
+  );
+
+  const handleAddEmployee = useCallback(
+    async (payload: {
+      name: string;
+      age: number;
+      gender: string;
+      role: string;
+      summary: string;
+      jdTemplateId: string | null;
+      avatarId: string;
+      dressColor: string;
+      skillsText: string;
+      tasksText: string;
+      githubText: string;
+    }) => {
+      const pid = activeIdRef.current;
+      if (!pid) throw new Error('No active project.');
+      const res = await api.addEmployee(pid, payload);
+      if (activeIdRef.current !== pid) return;
+      setProject(res.project);
+      setChats((prev) => ({ ...prev, [res.agent.id]: prev[res.agent.id] || [] }));
+      setProjects((prev) =>
+        prev.map((p) => (p.id === pid ? { ...p, updatedAt: res.summary.updatedAt, name: res.summary.name, folder: res.summary.folder } : p))
+      );
+      setShowAddEmployee(false);
+      setSelectedAgentId(res.agent.id);
+      setAutoRotate(false);
+      setFocus((prev) => ({ agentId: res.agent.id, nonce: prev.nonce + 1 }));
+      notify(`${res.agent.name} joined the office — new cubicle, AI brief and playbook are ready.`, 'success');
+    },
+    [notify]
+  );
+
+  const handleVisualReview = useCallback((agentId: string, contextText = '') => {
+    setVisualReview({ agentId, context: contextText });
+  }, []);
+
+  const handleFireConfirm = useCallback(async () => {
+    const pid = activeIdRef.current;
+    const targetId = fireTargetId;
+    if (!pid || !targetId || firing) return;
+    setFiring(true);
+    try {
+      const res = await api.fireEmployee(pid, targetId);
+      if (activeIdRef.current !== pid) return;
+      setProject(res.project);
+      setChats((prev) => {
+        if (!(res.firedAgent.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[res.firedAgent.id];
+        return next;
+      });
+      setProjects((prev) => prev.map((p) => (p.id === pid ? { ...p, updatedAt: res.summary.updatedAt } : p)));
+      setFireTargetId(null);
+      setVisualReview(null);
+      setSelectedAgentId(null);
+      setAutoRotate(false);
+      // Keep a temporary "ghost" at their desk so the office can show them packing up and crying
+      // before the cubicle disappears.
+      const now = Date.now();
+      const ghostState: AgentRuntime = {
+        modelId: res.firedAgent.defaultModel || 'codex:gpt-5.6-terra',
+        effort: res.firedAgent.defaultEffort || 'medium',
+        status: 'idle',
+        lastRunStatus: null,
+        lastMessage: 'Let go — packing my desk…',
+        lastThought: { kind: 'error', text: 'I got fired… 😢', ts: now },
+        lastThoughtAt: now,
+        lastRunAt: null,
+        sessions: {},
+      };
+      const gid = res.firedAgent.id;
+      setGhosts((prev) => [...prev.filter((g) => g.agent.id !== gid), { agent: res.firedAgent, state: ghostState }]);
+      setFocus((prev) => ({ agentId: gid, nonce: prev.nonce + 1 }));
+      const existingTimer = ghostTimers.current.get(gid);
+      if (existingTimer) window.clearTimeout(existingTimer);
+      const timer = window.setTimeout(() => {
+        ghostTimers.current.delete(gid);
+        setGhosts((prev) => prev.filter((g) => g.agent.id !== gid));
+        setFocus((prev) => (prev.agentId === gid ? { agentId: null, nonce: prev.nonce + 1 } : prev));
+      }, 8500);
+      ghostTimers.current.set(gid, timer);
+      notify(
+        `${res.firedAgent.name} was let go. Profile, chats and playbook archived in .nexus/fired/ — workspace files are kept.`,
+        'info'
+      );
+    } catch (err) {
+      setFireTargetId(null);
+      notify(err instanceof Error ? err.message : 'Could not let this employee go.', 'error');
+    } finally {
+      setFiring(false);
+    }
+  }, [fireTargetId, firing, notify]);
+
+  /* ----------------------- desktop helpers ----------------------- */
+  const handleOpenFolder = useCallback(async () => {
+    const current = project;
+    if (!current) return;
+    try {
+      if (window.nexus?.openFolder) {
+        const res = await window.nexus.openFolder(current.folder);
+        if (!res.ok) throw new Error(res.error || 'Could not open the project folder.');
+      } else {
+        await api.openFolderApi(current.id);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not open the project folder.', 'error');
+    }
+  }, [project, notify]);
+
+  const handleCopyPath = useCallback(async () => {
+    if (!project) return;
+    try {
+      await navigator.clipboard.writeText(project.folder);
+      notify('Folder path copied to clipboard.', 'success');
+    } catch {
+      // Fallback for restricted clipboard environments.
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = project.folder;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        notify('Folder path copied to clipboard.', 'success');
+      } catch {
+        notify('Could not copy the path automatically.', 'error');
+        throw new Error('copy failed');
+      }
+    }
+  }, [project, notify]);
+
+  /* --------------------------- shortcuts --------------------------- */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        if (!deleteTarget && !showTeamTask && !showFrames && !showAddEmployee) setShowNewProject(true);
+        return;
+      }
+      if (e.key === 'Escape' && !showNewProject && !deleteTarget && !showTeamTask && !showFrames && !showAddEmployee && selectedAgentId) {
+        closePanel();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showNewProject, showAddEmployee, showTeamTask, showFrames, deleteTarget, selectedAgentId, closePanel]);
+
+  /* ----------------------------- render ---------------------------- */
+  const selectedAgent = selectedAgentId ? teamMap[selectedAgentId] || null : null;
+  const workingCount = Object.keys(runs).length;
+  const activeSummary = useMemo(() => projects.find((p) => p.id === activeId) || null, [projects, activeId]);
+  const selectedAgentState = activeProject && selectedAgent ? activeProject.agents[selectedAgent.id] : null;
+  const selectedMessages = selectedAgent ? chats[selectedAgent.id] || [] : [];
+  const fireTarget = fireTargetId ? teamMap[fireTargetId] || null : null;
+  const showWelcome = !booting && projects.length === 0 && !activeId;
+  const showDetailError = !booting && Boolean(detailError) && !activeProject && Boolean(activeId);
+
+  return (
+    <div className="app">
+      <WindowBar
+        projectName={activeSummary?.name || null}
+        subtitle={selectedAgent ? `· ${selectedAgent.name}` : workingCount > 0 ? `· ${workingCount} working` : ''}
+      />
+
+      <div className={`app-body${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
+        {sidebarOpen && (
+          <Sidebar
+            projects={projects}
+            activeId={activeId}
+            activeWorkingCount={workingCount}
+            config={config}
+            providers={providers}
+            providersLoading={providersLoading}
+            onSelect={selectProject}
+            onNew={() => setShowNewProject(true)}
+            onRequestDelete={(p) => setDeleteTarget(p)}
+            onRefreshProviders={() => void refreshProviders()}
+            onCollapse={() => setSidebarOpen(false)}
+            canAddEmployee={Boolean(activeProject) && !detailLoading}
+            activeTeamCount={team.length}
+            onAddEmployee={() => setShowAddEmployee(true)}
+            modelCount={models.length}
+            catalogUpdatedAt={catalogUpdatedAt}
+          />
+        )}
+
+        <main className="stage">
+          <div className="stage__backdrop" aria-hidden="true" />
+          <div className="stage__canvas">
+            <OfficeScene
+              project={activeProject}
+              ghosts={ghosts}
+              runs={runs}
+              selectedAgentId={selectedAgent ? selectedAgent.id : null}
+              focus={focus}
+              showOverlays={showOverlays}
+              autoRotate={autoRotate}
+              onSelectAgent={selectAgent}
+            />
+          </div>
+
+          <Topbar
+            project={activeProject}
+            loading={detailLoading || booting}
+            workingCount={workingCount}
+            maxConcurrency={config?.maxConcurrency || 5}
+            frameCount={frameCount}
+            sidebarOpen={sidebarOpen}
+            autoRotate={autoRotate}
+            showOverlays={showOverlays}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            onOverview={goOverview}
+            onToggleAutoRotate={() => setAutoRotate((v) => !v)}
+            onToggleOverlays={() => setShowOverlays((v) => !v)}
+            onOpenFolder={() => void handleOpenFolder()}
+            onCopyPath={handleCopyPath}
+            onTeamTask={() => setShowTeamTask(true)}
+            onOpenFrames={() => setShowFrames(true)}
+          />
+
+          {showWelcome && <WelcomeOverlay onCreate={() => setShowNewProject(true)} />}
+
+          {booting && (
+            <div className="stage-status">
+              <div className="stage-status__card">
+                <LoaderCircle size={20} className="spin" />
+                <span>Opening your studio…</span>
+              </div>
+            </div>
+          )}
+
+          {!booting && bootError && (
+            <div className="stage-status">
+              <div className="stage-status__card stage-status__card--error">
+                <AlertCircle size={20} />
+                <div>
+                  <strong>Nexus couldn’t reach its local service</strong>
+                  <p>{bootError}</p>
+                </div>
+                <button type="button" className="btn btn--primary" onClick={() => void boot()}>
+                  <RefreshCw size={14} /> Retry
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showDetailError && (
+            <div className="stage-status">
+              <div className="stage-status__card stage-status__card--error">
+                <AlertCircle size={20} />
+                <div>
+                  <strong>Could not open this project</strong>
+                  <p>{detailError}</p>
+                </div>
+                <div className="stage-status__actions">
+                  <button type="button" className="btn btn--primary" onClick={() => setDetailReload((n) => n + 1)}>
+                    <RefreshCw size={14} /> Retry
+                  </button>
+                  <button type="button" className="btn btn--ghost" onClick={() => setShowNewProject(true)}>
+                    <Plus size={14} /> New project
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeProject && !selectedAgent && !detailLoading && (
+            <div className="stage-hint">
+              <span className="stage-hint__mouse" aria-hidden="true" />
+              <span>
+                <strong>Drag</strong> to orbit · <strong>Scroll</strong> to zoom · click any <strong>desk box</strong> to talk to an agent
+              </span>
+            </div>
+          )}
+
+          {selectedAgent && activeProject && selectedAgentState && (
+            <AgentPanel
+              key={selectedAgent.id}
+              project={activeProject}
+              agent={selectedAgent}
+              agentState={selectedAgentState}
+              agents={team}
+              models={models}
+              messages={selectedMessages}
+              run={runs[selectedAgent.id]}
+              runs={runs}
+              providers={providers}
+              onClose={closePanel}
+              onSend={handleSend}
+              onStop={handleStop}
+              onUpdateConfig={handleUpdateConfig}
+              onResetSession={handleResetSession}
+              onHandoff={handleHandoff}
+              onOpenFolder={() => void handleOpenFolder()}
+              onSelectAgent={selectAgent}
+              onFire={(agentId) => setFireTargetId(agentId)}
+              onVisualReview={handleVisualReview}
+              clearDraftToken={draftClearToken}
+              onNotify={notify}
+            />
+          )}
+        </main>
+      </div>
+
+      <NewProjectModal
+        open={showNewProject}
+        config={config}
+        onClose={() => setShowNewProject(false)}
+        onBrowse={browseFolder}
+        onCreate={handleCreateProject}
+      />
+
+      {activeProject && (
+        <NewEmployeeModal
+          open={showAddEmployee}
+          projectName={activeProject.name}
+          customCount={activeProject.customAgents?.length || 0}
+          onClose={() => setShowAddEmployee(false)}
+          onCreate={handleAddEmployee}
+        />
+      )}
+
+      {activeProject && (
+        <TeamTaskModal
+          open={showTeamTask}
+          projectName={activeProject.name}
+          agents={team}
+          onClose={() => setShowTeamTask(false)}
+          onSubmit={handleTeamTask}
+        />
+      )}
+
+      {activeProject && (
+        <FrameStudio open={showFrames} project={activeProject} onClose={() => setShowFrames(false)} onNotify={notify} />
+      )}
+
+      {activeProject && visualReview && teamMap[visualReview.agentId] && (
+        <VisualReviewModal
+          open
+          project={activeProject}
+          agent={teamMap[visualReview.agentId]}
+          contextText={visualReview.context}
+          onClose={() => setVisualReview(null)}
+          onNotify={notify}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(fireTarget)}
+        title={fireTarget ? `Let ${fireTarget.name} go?` : 'Fire employee'}
+        confirmLabel={fireTarget ? `Fire ${fireTarget.firstName}` : 'Fire employee'}
+        busy={firing}
+        onCancel={() => {
+          if (!firing) setFireTargetId(null);
+        }}
+        onConfirm={() => void handleFireConfirm()}
+        body={
+          fireTarget ? (
+            <>
+              <p>
+                <strong>{fireTarget.name}</strong> ({fireTarget.role}) will pack up their cubicle and leave the floor.
+                Their profile, chat history and playbook are archived in <code>.nexus/fired/</code>; workspace files are
+                kept. They cannot be rehired automatically — you can create a new employee from a JD template anytime.
+              </p>
+              <code className="confirm__path">Fired employees are removed from the active team and AI relay directory.</code>
+            </>
+          ) : null
+        }
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Remove project from Nexus?"
+        confirmLabel="Remove project"
+        busy={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={() => void confirmDelete()}
+        body={
+          deleteTarget ? (
+            <>
+              <p>
+                <strong>“{deleteTarget.name}”</strong> will be removed from the sidebar and this project’s agents will
+                stop. Your folder and files are <strong>not deleted</strong>.
+              </p>
+              <code className="confirm__path">{deleteTarget.folder}</code>
+            </>
+          ) : null
+        }
+      />
+
+      <Toasts toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}
