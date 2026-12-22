@@ -32,6 +32,14 @@ await page.waitForTimeout(500);
 await page.screenshot({ path: path.join(docs, '01-office-overview.png') });
 console.log('captured 01-office-overview.png');
 
+/* 12 — lights-off night mode (only monitors glow) */
+await page.locator('.view-btn--night').click();
+await page.waitForTimeout(1500);
+await page.screenshot({ path: path.join(docs, '12-night-mode.png') });
+console.log('captured 12-night-mode.png');
+await page.locator('.view-btn--night').click();
+await page.waitForTimeout(1000);
+
 /* 09 — all four idle breaks at the break corner */
 await page.evaluate(() => {
   const go = (detail) => window.dispatchEvent(new CustomEvent('nexus:break', { detail }));
@@ -44,6 +52,21 @@ await page.waitForFunction(() => document.querySelectorAll('.break-bubble.is-doi
 await page.waitForTimeout(800);
 await page.screenshot({ path: path.join(docs, '09-idle-breaks.png') });
 console.log('captured 09-idle-breaks.png');
+
+/* 13 — kitchen snack, table tennis (2) and video games (2) */
+await page.evaluate(() => {
+  const go = (detail) => window.dispatchEvent(new CustomEvent('nexus:break', { detail }));
+  go({ clear: true });
+  go({ agentId: 'qa', kind: 'snack' });
+  go({ agentId: 'devops', kind: 'tt' });
+  go({ agentId: 'whitehat', kind: 'tt' });
+  go({ agentId: 'game-designer', kind: 'game' });
+  go({ agentId: 'composer', kind: 'game' });
+});
+await page.waitForFunction(() => document.querySelectorAll('.break-bubble.is-doing').length >= 5, null, { timeout: 30000 }).catch(() => {});
+await page.waitForTimeout(800);
+await page.screenshot({ path: path.join(docs, '13-kitchen-tt-games.png') });
+console.log('captured 13-kitchen-tt-games.png');
 
 /* 02 — agent panel (Lena Park, real relay chat + completed storyboard + 3 selects) */
 await page.evaluate(() => window.dispatchEvent(new CustomEvent('nexus:break', { detail: { clear: true } })));
@@ -60,6 +83,14 @@ await page.locator('.tool-btn', { hasText: 'Frames' }).click();
 await page.waitForTimeout(2600);
 await page.screenshot({ path: path.join(docs, '03-frame-studio.png') });
 console.log('captured 03-frame-studio.png');
+
+/* 14 — 360° UI viewer (curved 3D screen) */
+await page.locator('.fs-toggle--360').click();
+await page.waitForTimeout(1500);
+await page.screenshot({ path: path.join(docs, '14-ui-360.png') });
+console.log('captured 14-ui-360.png');
+await page.locator('.fs-toggle--360').click().catch(() => {});
+await page.waitForTimeout(400);
 await page.keyboard.press('Escape');
 await page.waitForTimeout(500);
 
@@ -163,11 +194,13 @@ if (tmpId) {
 }
 await app.close();
 
-/* Copy the best visual-review E2E captures. */
+/* Copy the best visual-review and super-office E2E captures. */
 const copies = [
   ['visual-03-review-marked.png', '07-visual-review.png'],
   ['visual-07-fixed-panel.png', '08-visual-feedback.png'],
   ['visual-06-annotated-screenshot.png', '11-annotated-screenshot.png'],
+  ['super-03-approval-bubble.png', '15-approval-bubble.png'],
+  ['super-04-secure-terminal.png', '16-secure-terminal.png'],
 ];
 for (const [from, to] of copies) {
   const src = path.join(shots, from);

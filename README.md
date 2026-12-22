@@ -1,6 +1,10 @@
 # Nexus — AI Office
 
-> A real **Electron desktop app** where ten AI specialists — plus any custom employees you hire — work from a bright, isometric 3D office. Each cubicle is a real AI agent powered by your local **Claude Code**, **Codex CLI** or **OpenCode CLI**, working directly inside the project folder you choose.
+> **Every coding-agent IDE looks like a terminal from 2009. Nexus is the opposite: a 3D office where AI agents actually clock in.**
+>
+> A real **Electron desktop app** where ten AI specialists — plus any custom employees you hire from 65 job descriptions — work from a bright, isometric 3D office. Each cubicle is a real AI agent powered by your local **Claude Code**, **Codex CLI** or **OpenCode CLI**, working directly inside the project folder you choose. They split work as a team, relay tasks to each other, take breaks, get rated every month — and yes, they can end up on a **PIP**.
+>
+> **It's not a chat window. It's a company.**
 
 <p align="center">
   <img src="docs/screenshots/01-office-overview.png" alt="Nexus AI Office — 3D office with ten AI specialists and custom employees" width="100%" />
@@ -19,10 +23,14 @@ Nexus turns your computer into a tiny AI company headquarters:
 
 - **A desktop-native 3D office** — not a website. Electron 45 shell, frameless custom titlebar, native folder picker, local-only Express + Vite/Three.js renderer.
 - **10 built-in specialists** in dedicated cubicles: Backend, Frontend, Designer, QA Automation, Product Manager, DevOps, Business PO, White Hat Hacker, Game Designer and Music & Dialogue Director.
+- **Hire from 65 job descriptions** — 10 core-team JDs, 31 specialist roles and 24 game/3D studio roles. Every employee gets a role, JD brief, gated pipeline, GitHub skill pack, local playbook, onboarding doc and their own cubicle.
+- **Fire anyone** — they pack up, cry at their desk with animated tears and a *"I got fired… 😢"* cloud, then their cubicle disappears. Profile, chat and playbook are archived under `.nexus/fired/`; workspace files stay.
+- **They work as a real team** — a built-in **Team Relay** protocol lets any agent hand real work to teammates, request replies and route results back automatically. One click **Team task** puts the whole office on a brief: the lead splits the work, assigns tasks to the right specialists and hands off when done.
 - **Every cubicle has a text box** with the employee's name, role, current status / latest update — click it (or the character / desk) to open their chat and fly the camera to their seat.
 - **Polygon characters who actually work**: they type on their keyboards while a run is active, with monitors centered right in front of them. A **thought cloud** above their head updates after every step — *"Writing src/App.tsx…"*, *"Tests passed ✓ — moving on"*, *"Done ✓"* — mapped from real CLI output with **zero extra model tokens**.
 - **Idle agents take real breaks**: when an agent is idle they get up from their desk and walk to the center-front **break corner** — sip cold water at the water cooler, grab tea from the vending machine, eat lunch at the table, or take a power nap on the beanbag — then walk back. Free agents also **cook a snack in the kitchen**, **play two-player table tennis** with a live rallying ball, or **play video games** (a glowing TV platformer and a neon NEXUS ARCADE cabinet). Their desk box shows `Away · …`. Breaks are pure front-end animation (**zero model tokens**) and cancel the instant work arrives.
 - **Lights-off night mode** — toggle **Lights off** in the view pill: the office goes dark under a moonlit night skyline, lamps and festoon bulbs switch off, and only the **monitors** (plus the game screens) glow — each casting its specialist's accent light across their desk and character.
+- **Appraisal cycle, bonus pool and PIP** — every finished task opens a report with three questions and a rating; after each month a **$1,000,000 play-money pool** is shared on a 10/20/40/20/10 curve, and an average below 3 starts a **Performance Improvement Plan (PIP)** (3.5 ends it). PIP and appraisal chips show in the agent panel and the **Performance** view.
 - **65 hiring templates & Gated Pipeline v4** — 10 core-team JDs, 31 specialist roles and 24 game/3D studio roles. Every specialist now works through **7–8 mandatory gates** with required proof and a **revalidation loop** (fix the root cause, re-run failed and adjacent gates, up to 3 passes), a **post-deploy verification** gate for anything runnable, and a **mesh gate** for 3D work (glTF/GLB/OBJ/STL validity, scale, normals, UVs, degenerate faces, triangle budget, LOD/collision siblings, rig weights, loop seams, 360° turntable) that Nexus measures itself and sends back to the maker when it fails.
 - **360° viewers** — Frame Studio's **360° UI** mode wraps any UI frame onto a curved 13-slice 3D screen (drag to orbit full 360°, scroll to zoom, auto-sway, reset); 3D models keep the orbit + walk-through viewer.
 - **Secure approvals over the agent** — when an agent needs permission, a password, OTP, API key or other secret it emits `[[nexus-approval]]` (raw CLI `Password:` / `[y/N]` prompts are caught too). A message bubble appears **over the agent** with an **Open terminal** button → masked **Nexus Secure Terminal** → secret is passed once to the continuation run as `NEXUS_APPROVAL_SECRET` (never stored in chat, project files or logs). **Deny** sends the agent to a safe alternative; desk box and top bar highlight pending approvals.
@@ -31,10 +39,7 @@ Nexus turns your computer into a tiny AI company headquarters:
   - GPT models → **`codex`** CLI (`-m … -c model_reasoning_effort=…`)
   - DeepSeek / Kimi / GLM / MiniMax / Mistral / Nemotron / free OpenCode models → **`opencode`** CLI (`-m provider/model#variant`)
 - **Live, self-updating model catalog** — models and supported reasoning efforts are discovered from the installed CLIs and refreshed automatically (plus a manual refresh button). No hard-coded dead model lists.
-- **Agents talk to each other** — a built-in Team Relay protocol lets any agent hand real work to teammates, request replies, and route results back automatically. One click **Team task** puts the whole office on a brief.
 - **Elite pipelines + curated GitHub skill packs for every role**, written into each project's `.nexus/playbooks/` and included in each agent's brief.
-- **Hire custom employees from Job Description templates** — choose a JD template, edit the JD, pick name, age, gender, avatar and dress color. Nexus generates their brief, pipeline, GitHub library list, playbook, onboarding doc and a brand-new cubicle.
-- **Fire anyone** — they pack up, cry at their desk with animated tears and a *"I got fired… 😢"* cloud, then their cubicle disappears. Profile, chat and playbook are archived under `.nexus/fired/`.
 - **Frame Studio** — agents (Frontend, Designer, Game Designer, Composer/Director) can deliver frame-by-frame UI states, storyboards, animatics and videos. Nexus discovers them automatically and plays them frame by frame with scrubbing, keyboard stepping, thumbnails and videos.
 - **Visual UI review** — tell the Frontend developer about a frontend issue (or click **Review UI visually**). Your local app opens in a dedicated review window with a marking tool: drag a box around the broken part or click an element, describe the problem, and Mia receives the annotated screenshot + CSS selector + element HTML, then fixes the code. Reload the page to verify.
 - **Projects are real folders** — a project is saved to the folder path you choose (`.nexus/project.json`, chats, playbooks, onboarding docs) and listed in the sidebar.
@@ -72,9 +77,9 @@ Nexus turns your computer into a tiny AI company headquarters:
 | --- | --- |
 | ![360 degree curved UI viewer](docs/screenshots/14-ui-360.png) | ![Approval message bubble over an agent](docs/screenshots/15-approval-bubble.png) |
 
-| Masked secure terminal | 360° UI viewer (curved screen) |
+| Masked secure terminal | Annotated screenshot delivered to the agent |
 | --- | --- |
-| ![Nexus secure terminal for a password request](docs/screenshots/16-secure-terminal.png) | ![360 degree curved UI viewer](docs/screenshots/14-ui-360.png) |
+| ![Nexus secure terminal for a password request](docs/screenshots/16-secure-terminal.png) | ![Annotated UI issue screenshot sent to the Frontend agent](docs/screenshots/11-annotated-screenshot.png) |
 
 ---
 
