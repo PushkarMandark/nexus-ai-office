@@ -33,7 +33,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   ts: string;
-  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal' | 'gate';
+  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal' | 'gate' | 'approval';
   from?: { agentId: string; name: string; role: string; relay?: boolean; reply?: boolean };
   attachments?: Array<{ type: 'image'; path: string }>;
   visual?: {
@@ -103,7 +103,22 @@ export interface QualityGate {
 
 export type QualityLevel = 'full' | 'measure' | 'off';
 
+/** A request from an agent that needs the founder's approval or a secret (never stored in chat). */
+export interface ApprovalRequest {
+  id: string;
+  agentId: string;
+  runId?: string;
+  kind: 'approval' | 'password' | 'secret' | 'input';
+  title: string;
+  prompt: string;
+  why?: string;
+  status: 'pending';
+  source?: 'protocol' | 'cli-prompt';
+  createdAt: string;
+}
+
 export interface AgentRuntime {
+  approval?: ApprovalRequest | null;
   gate?: QualityGate | null;
   queue?: QueuedTask[];
   /** Why the queue is waiting for the founder, if it is. */
@@ -159,7 +174,7 @@ export interface ActiveRun {
   modelLabel: string;
   provider: string;
   userMessageId: string;
-  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal' | 'gate';
+  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal' | 'gate' | 'approval';
   relayDepth?: number;
   relayBudgetRemaining?: number;
 }
@@ -240,6 +255,8 @@ export interface AgentDef {
   defaultModel: string;
   defaultEffort: string;
   pipeline: string[];
+  /** Machine-readable quality gates (shared/gates.js). */
+  gates?: Array<{ id: string; name: string; check: string; proof: string }>;
   github: { repo: string; why: string; label?: string }[];
   custom?: boolean;
   age?: number;

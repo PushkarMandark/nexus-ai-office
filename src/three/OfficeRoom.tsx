@@ -7,6 +7,7 @@ import { FestoonLights, FrontZones, OfficeZones } from './Zones';
 import {
   makeCoffeeNeonTexture,
   makeNeonTexture,
+  makeNightWindowTexture,
   makeRugTexture,
   makeSlatTexture,
   makeSoftShadowTexture,
@@ -14,13 +15,13 @@ import {
   makeWoodFloorTexture,
 } from './textures';
 
-function WindowUnit({ x, texture }: { x: number; texture: ReturnType<typeof makeWindowTexture> }) {
+function WindowUnit({ x, texture, night = false, nightTexture }: { x: number; texture: ReturnType<typeof makeWindowTexture>; night?: boolean; nightTexture?: ReturnType<typeof makeNightWindowTexture> }) {
   return (
     <group position={[x, 0, OFFICE.backWallZ + 0.15]}>
-      {/* Daylight city view */}
+      {/* City view: daylight or night skyline when the lights are off */}
       <mesh position={[0, 3.32, 0.02]}>
         <planeGeometry args={[5.6, 3.82]} />
-        <meshBasicMaterial map={texture} toneMapped={false} />
+        <meshBasicMaterial map={night && nightTexture ? nightTexture : texture} toneMapped={false} color={night ? '#c9d6ff' : '#ffffff'} />
       </mesh>
       {/* Frame */}
       <mesh position={[-2.88, 3.32, 0.07]} castShadow>
@@ -169,7 +170,7 @@ function CoffeeTable() {
   );
 }
 
-function FloorLamp() {
+function FloorLamp({ on = true }: { on?: boolean }) {
   return (
     <group position={[4.25, 0, -1.62]}>
       <mesh position={[0, 0.05, 0]} castShadow receiveShadow>
@@ -190,14 +191,18 @@ function FloorLamp() {
       </mesh>
       <mesh position={[-1.04, 3.06, 0]}>
         <sphereGeometry args={[0.1, 12, 10]} />
-        <meshStandardMaterial color="#fff5e2" emissive="#ffe8c0" emissiveIntensity={2.2} toneMapped={false} />
+        {on ? (
+          <meshStandardMaterial color="#fff5e2" emissive="#ffe8c0" emissiveIntensity={2.2} toneMapped={false} />
+        ) : (
+          <meshStandardMaterial color="#1a2233" roughness={0.5} />
+        )}
       </mesh>
-      <pointLight position={[-1.04, 2.86, 0]} color="#ffd6a4" intensity={9} distance={6.5} decay={2} />
+      {on && <pointLight position={[-1.04, 2.86, 0]} color="#ffd6a4" intensity={9} distance={6.5} decay={2} />}
     </group>
   );
 }
 
-function CoffeeBar() {
+function CoffeeBar({ dim = false }: { dim?: boolean }) {
   const slatClone = useMemo(() => {
     const t = makeSlatTexture();
     t.repeat.set(0.86, 1);
@@ -260,7 +265,7 @@ function CoffeeBar() {
       {/* Printed sign */}
       <mesh position={[0, 2.0, -0.293]}>
         <planeGeometry args={[2.0, 0.625]} />
-        <meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} />
+        <meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} color={dim ? '#2c3550' : '#ffffff'} />
       </mesh>
       {/* Espresso machine */}
       <group position={[-0.62, 1.0, 0.06]}>
@@ -342,8 +347,9 @@ function SideTable() {
   );
 }
 
-export function OfficeRoom({ extraRows = 0 }: { extraRows?: number }) {
+export function OfficeRoom({ extraRows = 0, lightsOff = false }: { extraRows?: number; lightsOff?: boolean }) {
   const metrics = officeMetrics(10 + extraRows * 5);
+  const nightWindowTex = useMemo(() => makeNightWindowTexture(), []);
   const woodTex = useMemo(() => {
     const t = makeWoodFloorTexture();
     t.repeat.set(2.6, 3.7 + extraRows * 1.12);
@@ -365,7 +371,7 @@ export function OfficeRoom({ extraRows = 0 }: { extraRows?: number }) {
   const groundTex = useMemo(() => makeSoftShadowTexture(), []);
 
   return (
-    <StaticBatch revision={extraRows}>
+    <StaticBatch revision={`${extraRows}:${lightsOff ? 'n' : 'd'}`}>
       {/* Soft grounding halo beneath the floating base */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.4, -0.84, metrics.floorCenterZ + 0.2]}>
         <planeGeometry args={[44, 31 + extraRows * 6.6]} />
@@ -487,14 +493,14 @@ export function OfficeRoom({ extraRows = 0 }: { extraRows?: number }) {
       {/* Wall sign */}
       <mesh position={[0, 3.9, OFFICE.backWallZ + 0.185]}>
         <planeGeometry args={[6.86, 2.28]} />
-        <meshBasicMaterial map={signTex} transparent toneMapped={false} depthWrite={false} />
+        <meshBasicMaterial map={signTex} transparent toneMapped={false} depthWrite={false} color={lightsOff ? '#2b3550' : '#ffffff'} />
       </mesh>
-      {/* Subtle wall wash on slats */}
-      <pointLight position={[0, 4.3, -8.3]} color="#ffe6c7" intensity={9} distance={9} decay={2} />
+      {/* Subtle wall wash on slats (off at night) */}
+      {!lightsOff && <pointLight position={[0, 4.3, -8.3]} color="#ffe6c7" intensity={9} distance={9} decay={2} />}
 
-      {/* Daylight windows */}
-      <WindowUnit x={-11.55} texture={windowTex} />
-      <WindowUnit x={11.55} texture={windowTex} />
+      {/* Daylight / night city windows */}
+      <WindowUnit x={-11.55} texture={windowTex} night={lightsOff} nightTexture={nightWindowTex} />
+      <WindowUnit x={11.55} texture={windowTex} night={lightsOff} nightTexture={nightWindowTex} />
 
       {/* ---------------- Central lounge ---------------- */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, -0.35]} receiveShadow>
@@ -504,7 +510,7 @@ export function OfficeRoom({ extraRows = 0 }: { extraRows?: number }) {
       <Sofa position={[-2.62, 0, -0.35]} rotation={Math.PI / 2} bodyColor="#f3ede4" pillows={['#d9855d', '#2b7d80']} throwColor="#2b7d80" />
       <Sofa position={[2.62, 0, -0.35]} rotation={-Math.PI / 2} bodyColor="#efe7dc" pillows={['#e2b04a', '#d9855d']} throwColor="#d9855d" />
       <CoffeeTable />
-      <FloorLamp />
+      <FloorLamp on={!lightsOff} />
       <Plant position={[-4.52, 0, -1.5]} scale={0.95} variant="bushy" potColor="#f1e9dc" seed={5} />
       <Plant position={[4.55, 0, 0.72]} scale={0.7} variant="compact" potColor="#d89b76" seed={12} />
 
@@ -512,16 +518,16 @@ export function OfficeRoom({ extraRows = 0 }: { extraRows?: number }) {
       <Plant position={[-14.1, 0, -8.35]} scale={1.18} variant="tall" potColor="#ece4d8" seed={3} rotation={0.5} />
       <Plant position={[14.1, 0, -8.35]} scale={1.12} variant="tall" potColor="#e3d5c2" seed={7} rotation={1.7} />
 
-      <OfficeZones />
+      <OfficeZones off={lightsOff} />
 
       {/* ---------------- Front edge (moves forward with every extra row) ---------------- */}
       <group position={[0, 0, metrics.floorFront - OFFICE.floorFront]}>
-        <CoffeeBar />
+        <CoffeeBar dim={lightsOff} />
         <SideTable />
-        <FrontZones />
+        <FrontZones off={lightsOff} />
         <Plant position={[14.4, 0, 7.75]} scale={0.95} variant="tall" potColor="#f0e8dc" seed={9} rotation={2.4} />
       </group>
-      {metrics.bay && <FestoonLights />}
+      {metrics.bay && <FestoonLights off={lightsOff} />}
     </StaticBatch>
   );
 }

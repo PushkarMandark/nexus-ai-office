@@ -13,8 +13,10 @@ import {
   ExternalLink,
   GitBranch,
   BadgeCheck,
+  KeyRound,
   ListTodo,
   LoaderCircle,
+  Lock,
   MousePointerClick,
   RotateCcw,
   ScanEye,
@@ -389,6 +391,7 @@ type AgentPanelProps = {
   onPip?: boolean;
   onFire: (agentId: string) => void;
   onVisualReview: (agentId: string, contextText?: string) => void;
+  onOpenApproval: (agentId: string) => void;
   clearDraftToken: number;
   onNotify: (text: string, kind?: 'info' | 'success' | 'error') => void;
 };
@@ -418,6 +421,7 @@ export function AgentPanel({
   onPip = false,
   onFire,
   onVisualReview,
+  onOpenApproval,
   clearDraftToken,
   onNotify,
 }: AgentPanelProps) {
@@ -434,7 +438,8 @@ export function AgentPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const nearBottomRef = useRef(true);
 
-  const working = Boolean(run) || agentState.status === 'working';
+  const approval = agentState.approval?.status === 'pending' ? agentState.approval : null;
+  const working = !approval && (Boolean(run) || agentState.status === 'working');
   const agentMap = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, a])), [agents]);
   const modelMap = useMemo(() => Object.fromEntries(models.map((m) => [m.id, m])), [models]);
   const model = modelMap[agentState.modelId] || modelMap[agent.defaultModel] || models[0] || null;
@@ -995,6 +1000,23 @@ export function AgentPanel({
             <span>{composerError}</span>
             <button type="button" onClick={() => setComposerError('')} aria-label="Dismiss error">
               <X size={12} />
+            </button>
+          </div>
+        )}
+
+        {approval && (
+          <div className="approval-card" role="alert" data-approval-id={approval.id}>
+            <div className="approval-card__icon">{approval.kind === 'approval' ? <Lock size={17} /> : <KeyRound size={17} />}</div>
+            <div className="approval-card__text">
+              <strong>
+                {agent.firstName} needs {approval.kind === 'password' || approval.kind === 'secret' ? 'a secret' : approval.kind === 'approval' ? 'your approval' : 'your input'}
+              </strong>
+              <span className="approval-card__title">{approval.title}</span>
+              <p>{approval.prompt}</p>
+              {approval.why && <small>{approval.why}</small>}
+            </div>
+            <button type="button" className="btn btn--primary approval-card__btn" onClick={() => onOpenApproval(agent.id)}>
+              <Terminal size={14} /> Open secure terminal
             </button>
           </div>
         )}

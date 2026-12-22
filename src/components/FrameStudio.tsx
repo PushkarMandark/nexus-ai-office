@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   MapPin,
   Music,
+  Orbit,
   Pause,
   Play,
   RefreshCw,
@@ -22,6 +23,7 @@ import { api } from '../api';
 import type { AgentDef, FrameSequence, IssueMark, Project } from '../types';
 import { MarkIssue } from './MarkIssue';
 import { ReferenceBrief } from './ReferenceBrief';
+import { Ui360View } from './Ui360View';
 import type { Pin } from './ModelStage';
 
 const ModelStage = lazy(() => import('./ModelStage'));
@@ -126,6 +128,7 @@ export function FrameStudio({ open, startId, project, team, busyIds, version, on
   const videoRef = useRef<HTMLVideoElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [marking, setMarking] = useState(false);
+  const [ui360, setUi360] = useState(false);
   const [marks, setMarks] = useState<IssueMark[]>([]);
   const [pins, setPins] = useState<Pin[]>([]);
   const [reference, setReference] = useState<{ files: string[]; kind: 'video' | 'image' } | null>(null);
@@ -390,12 +393,38 @@ export function FrameStudio({ open, startId, project, team, busyIds, version, on
       type="button"
       className={`fs-toggle fs-toggle--mark${marking ? ' is-on' : ''}`}
       aria-pressed={marking}
-      onClick={() => (marking ? stopMarking() : setMarking(true))}
+      onClick={() => {
+        if (marking) stopMarking();
+        else {
+          setUi360(false);
+          setMarking(true);
+        }
+      }}
       title="Point at what is wrong and send it to an agent"
     >
       <MapPin size={13} /> Mark issue
     </button>
   );
+  const toggle360 = () => {
+    if (ui360) {
+      setUi360(false);
+      return;
+    }
+    stopMarking();
+    setPlaying(false);
+    setUi360(true);
+  };
+  const ui360Button = !isVideo ? (
+    <button
+      type="button"
+      className={`fs-toggle fs-toggle--360${ui360 ? ' is-on' : ''}`}
+      aria-pressed={ui360}
+      onClick={toggle360}
+      title="Wrap this UI frame onto a curved 360° screen — drag to orbit, scroll to zoom"
+    >
+      <Orbit size={13} /> 360° UI
+    </button>
+  ) : null;
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -612,6 +641,12 @@ export function FrameStudio({ open, startId, project, team, busyIds, version, on
                       onEnded={() => setPlaying(false)}
                       onClick={togglePlay}
                     />
+                  ) : ui360 && activeFrame ? (
+                    <Ui360View
+                      key={activeSeq.id}
+                      src={activeFrame.src}
+                      alt={activeFrame.caption || activeFrame.name || activeSeq.title}
+                    />
                   ) : (
                     <img
                       key={activeFrame?.src || activeSeq.id}
@@ -709,6 +744,7 @@ export function FrameStudio({ open, startId, project, team, busyIds, version, on
                     </>
                   )}
                   <span className="fs-fps">{fps} fps</span>
+                  {ui360Button}
                   {markButton}
                 </div>
 

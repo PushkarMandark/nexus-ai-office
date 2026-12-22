@@ -10,6 +10,14 @@ const SANDBOX_DIR = path.join(process.cwd(), 'data', 'workspaces', `qa-sandbox-$
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const dismissReport = async () => {
+  for (let i = 0; i < 4; i++) {
+    const close = page.locator('.modal--report .modal__close');
+    if (!(await close.count())) return;
+    await close.first().click({ timeout: 2500 }).catch(() => {});
+    await sleep(450);
+  }
+};
 
 const app = await electron.launch({ args: ['.'], cwd: process.cwd(), timeout: 60000 });
 const page = await app.firstWindow({ timeout: 60000 });
@@ -84,7 +92,7 @@ try {
   const em = page.locator('.modal--employee');
   const tplSelect = em.locator('.jd-picker select');
   const tplCount = await tplSelect.locator('option').count();
-  check('JD template picker lists templates for all core roles + extras', tplCount === 15, `options=${tplCount}`);
+  check('JD template picker lists all 65 role templates (core + extras + game studio)', tplCount === 66, `options=${tplCount}`);
   await tplSelect.selectOption('jd-data-scientist');
   await page.waitForTimeout(300);
   const prefilled = await em.evaluate((el) => {
@@ -196,6 +204,7 @@ try {
   check('Lead + relayed backend both wrote real workspace files', kickoff && ack, `kickoff=${kickoff} ack=${ack}`);
   await page.waitForTimeout(1200);
   await page.screenshot({ path: path.join(out, '07-team-done.png') });
+  await dismissReport(); // the finished team task opens the report dialog; put it off to continue testing
   await page.locator('.panel__close').click();
   await page.waitForTimeout(2600);
 

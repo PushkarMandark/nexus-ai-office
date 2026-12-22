@@ -114,7 +114,11 @@ try {
   check(
     'Desk box of an away agent shows the break status',
     awayTexts.length >= 1 &&
-      awayTexts.every((t) => /^Away · (water cooler|tea from the vending machine|eating lunch|power nap)$/.test(t.status || '')),
+      awayTexts.every((t) =>
+        /^Away · (water cooler|tea from the vending machine|eating lunch|power nap|cooking a snack in the kitchen|playing table tennis|playing video games|playing arcade games)$/.test(
+          t.status || ''
+        )
+      ),
     awayTexts.map((t) => `${t.name}: ${t.status}`).join(' | ') || 'none'
   );
   const detail = await page.evaluate(async ({ pid }) => (await (await fetch(`/api/projects/${pid}`)).json()), { pid });

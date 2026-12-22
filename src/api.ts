@@ -126,6 +126,11 @@ export const api = {
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/queue/resume`, { method: 'POST' }),
   acceptAsIs: (projectId: string, agentId: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/accept`, { method: 'POST', body: '{}' }),
+  respondApproval: (projectId: string, approvalId: string, body: { decision: 'approve' | 'deny'; secret?: string }) =>
+    request<{ ok: true; decision: 'approve' | 'deny'; approvalId: string; result: StartResult }>(
+      `/api/projects/${encodeURIComponent(projectId)}/approvals/${encodeURIComponent(approvalId)}/respond`,
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
   setQuality: (projectId: string, quality: QualityLevel) =>
     request<unknown>(`/api/projects/${encodeURIComponent(projectId)}`, { method: 'PATCH', body: JSON.stringify({ quality }) }),
   stopAgent: (projectId: string, agentId: string) =>

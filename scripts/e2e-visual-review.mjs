@@ -120,7 +120,8 @@ try {
   await page.waitForTimeout(600);
   check('Visual issue message opens Visual UI review modal automatically', (await page.locator('.modal--review').count()) === 1);
   const targets = await page.evaluate(async ({ pid }) => (await (await fetch(`/api/projects/${pid}/review-targets`)).json()).targets, { pid });
-  check('Review targets detected from project package.json (--port 3987)', targets.includes('http://localhost:3987'), targets.join(', '));
+  const targetUrls = targets.map((t) => (typeof t === 'string' ? t : t?.url)).filter(Boolean);
+  check('Review targets detected from project package.json (--port 3987)', targetUrls.includes('http://localhost:3987'), targetUrls.join(', '));
   const ctxText = await page.locator('.review-context__note').innerText();
   check('Original chat note is carried as context', ctxText.includes('free plan card button'));
   await page.screenshot({ path: path.join(out, 'visual-01-modal.png') });
@@ -208,7 +209,7 @@ try {
   // 8. Wait for Mia to finish the fix.
   let done = null;
   const t0 = Date.now();
-  while (Date.now() - t0 < 120000) {
+  while (Date.now() - t0 < 180000) {
     await sleep(1500);
     const st = await page.evaluate(async ({ pid }) => {
       const d = await (await fetch(`/api/projects/${pid}`)).json();

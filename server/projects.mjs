@@ -5,6 +5,7 @@ import path from 'node:path';
 import { AGENTS, AGENT_MAP, FRAME_GUIDE, defaultAgentsState } from '../shared/catalog.js';
 import { AVATAR_PRESETS, GENDERS, MAX_TEAM, buildCustomAgent } from '../shared/employees.js';
 import { gameTemplate } from '../shared/game-studio.js';
+import { gateProtocolText, resolveGates } from '../shared/gates.js';
 import { getCatalogModels, getModelById } from './catalog-service.mjs';
 
 export class HttpError extends Error {
@@ -117,6 +118,17 @@ function sanitizeCustomAgents(raw) {
       skills: Array.isArray(item.skills) ? item.skills : [],
       quickPrompts: Array.isArray(item.quickPrompts) ? item.quickPrompts : [`Own your ${role} responsibilities on this project.`],
       pipeline: Array.isArray(item.pipeline) ? item.pipeline : [],
+      gates:
+        Array.isArray(item.gates) && item.gates.length >= 3
+          ? item.gates
+          : resolveGates({
+              id,
+              role,
+              skills: Array.isArray(item.skills) ? item.skills : [],
+              tasks: Array.isArray(item.tasks) ? item.tasks : [],
+              jdTemplateId: item.jdTemplateId || null,
+              custom: true,
+            }),
       github: Array.isArray(item.github) ? item.github : [],
       tasks: Array.isArray(item.tasks) ? item.tasks : [],
       summary: item.summary || '',
@@ -208,6 +220,7 @@ function normalizeProject(raw, folder) {
             ? def.lastMessage
             : stored.lastMessage || def.lastMessage,
       lastRunStatus: stored.status === 'working' ? null : stored.lastRunStatus || null,
+      approval: stored.approval && stored.approval.status === 'pending' ? stored.approval : null,
     };
     alignToOfficeCli(project.agents[agent.id], project.cli);
   }
@@ -340,6 +353,10 @@ function playbookMarkdown(agent) {
     '## Elite pipeline (quality gates)',
     '',
     ...(agent.pipeline || []).map((step) => `- ${step}`),
+    '',
+    '## Gated delivery protocol (check → proof → revalidate)',
+    '',
+    gateProtocolText(agent),
     '',
     agent.custom ? '## Founder-provided GitHub skills, libraries & prompts' : '## Curated GitHub sources',
     '',

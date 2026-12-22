@@ -96,8 +96,8 @@ export function agentWorldPosition(agent: Pick<AgentDef, 'row' | 'col'>) {
    Everything here is pure front-end simulation: zero model tokens.
    ========================================================================== */
 
-export type BreakKind = 'water' | 'tea' | 'lunch' | 'nap';
-export type BreakPose = 'stand' | 'sit' | 'nap';
+export type BreakKind = 'water' | 'tea' | 'lunch' | 'nap' | 'snack' | 'tt' | 'game';
+export type BreakPose = 'stand' | 'sit' | 'nap' | 'cook' | 'tt' | 'game';
 
 export type BreakSpot = {
   id: string;
@@ -115,7 +115,7 @@ export type BreakSpot = {
   emoji: string;
 };
 
-export const BREAK_SPOTS: BreakSpot[] = [
+const CORE_BREAK_SPOTS: BreakSpot[] = [
   {
     id: 'water',
     kind: 'water',
@@ -166,6 +166,85 @@ export const BREAK_SPOTS: BreakSpot[] = [
   },
 ];
 
+/** Table tennis is in the fixed right-side break zone between rows (see Zones.tsx TableTennis). */
+const TT_SPOTS: BreakSpot[] = [
+  {
+    id: 'tt-west',
+    kind: 'tt',
+    x: 9.4,
+    z: -0.45,
+    rot: Math.PI / 2,
+    pose: 'tt',
+    place: 'the table tennis table',
+    awayText: 'playing table tennis',
+    bubble: 'Playing table tennis',
+    emoji: '🏓',
+  },
+  {
+    id: 'tt-east',
+    kind: 'tt',
+    x: 14.35,
+    z: -0.45,
+    rot: -Math.PI / 2,
+    pose: 'tt',
+    place: 'the table tennis table',
+    awayText: 'playing table tennis',
+    bubble: 'Playing table tennis',
+    emoji: '🏓',
+  },
+];
+
+/**
+ * Activity spots for the floor. The kitchen and game lounge live in the front-edge group, which
+ * moves forward by extraRowStep for every extra desk row; the break corner, TT zone do not move.
+ */
+export function breakSpotsFor(extraRows = 0): BreakSpot[] {
+  const shift = Math.max(0, extraRows) * OFFICE.extraRowStep;
+  return [
+    ...CORE_BREAK_SPOTS,
+    ...TT_SPOTS,
+    {
+      id: 'snack',
+      kind: 'snack',
+      x: -8.2,
+      z: 8.21 + shift,
+      rot: Math.PI,
+      pose: 'cook',
+      place: 'the kitchen',
+      awayText: 'cooking a snack in the kitchen',
+      bubble: 'Cooking a snack',
+      emoji: '🍳',
+    },
+    {
+      id: 'game-tv',
+      kind: 'game',
+      x: 4.65,
+      z: 8.24 + shift,
+      rot: Math.PI,
+      pose: 'game',
+      place: 'the game lounge',
+      awayText: 'playing video games',
+      bubble: 'Playing video games',
+      emoji: '🎮',
+    },
+    {
+      id: 'game-arcade',
+      kind: 'game',
+      x: 7.1,
+      z: 8.24 + shift,
+      rot: Math.PI,
+      pose: 'game',
+      place: 'the arcade cabinet',
+      awayText: 'playing arcade games',
+      bubble: 'Playing the arcade',
+      emoji: '🕹️',
+    },
+  ];
+}
+
+/** Default spots (10-desk floor). OfficeScene uses breakSpotsFor(extraRows) so front zones follow the floor. */
+export const BREAK_SPOTS: BreakSpot[] = breakSpotsFor(0);
+
 /**
  * Furniture coordinates for the break corner. It sits in the center-front bay (column 2 on
  * extra rows, or an L-shaped floor wing when there are only the 10 built-in desks), so it stays
@@ -179,6 +258,8 @@ export const BREAK_FURNITURE = {
   beanbag: { x: 0.9, z: 11.68, rot: 0.4 },
   hub: { x: -0.5, z: 10.48 },
   aisleZ: 6.82,
+  kitchen: { x: -8.2, z: 7.56 },
+  gameLounge: { x: 6.15, z: 7.5 },
 };
 
 export type Path2DData = { points: Array<[number, number]>; cum: number[]; total: number };
@@ -231,7 +312,7 @@ function colGapX(row: number, col: number): number {
  * behind row 1, walk along that aisle to the break-corner walkway (between the water cooler
  * and vending machine), then step up to the chosen station.
  */
-export function buildBreakPath(agent: Pick<AgentDef, 'row' | 'col'>, spot: BreakSpot): Path2DData {
+export function buildBreakPath(agent: Pick<AgentDef, 'row' | 'col'>, spot: BreakSpot, extraRows = 0): Path2DData {
   const row = agent.row ?? 0;
   const col = Math.max(0, Math.min(OFFICE.cols.length - 1, agent.col ?? 0));
   const desk = deskPosition({ row, col });
@@ -246,11 +327,38 @@ export function buildBreakPath(agent: Pick<AgentDef, 'row' | 'col'>, spot: Break
   } else {
     pts.push([gap, seatZ], [gap, aisleZ]);
   }
-  pts.push([hub.x, aisleZ], [hub.x, hub.z]);
-  if (spot.kind === 'water') pts.push([spot.x, 10.42]);
-  else if (spot.kind === 'tea') pts.push([spot.x, 10.45]);
-  else if (spot.kind === 'lunch') pts.push([spot.x, 10.75]);
-  else if (spot.kind === 'nap') pts.push([0.35, 10.92]);
-  pts.push([spot.x, spot.z]);
+
+  if (spot.kind === 'water' || spot.kind === 'tea' || spot.kind === 'lunch' || spot.kind === 'nap') {
+    pts.push([hub.x, aisleZ], [hub.x, hub.z]);
+    if (spot.kind === 'water') pts.push([spot.x, 10.42]);
+    else if (spot.kind === 'tea') pts.push([spot.x, 10.45]);
+    else if (spot.kind === 'lunch') pts.push([spot.x, 10.75]);
+    else if (spot.kind === 'nap') pts.push([0.35, 10.92]);
+    pts.push([spot.x, spot.z]);
+    return makePath2D(pts);
+  }
+
+  if (spot.kind === 'tt') {
+    // Walk back through the col 3/4 gap into the table-tennis zone between the rows.
+    pts.push([8.1, aisleZ], [8.1, -0.45]);
+    if (spot.id === 'tt-east') {
+      // Go around the table's back side to reach the far end.
+      pts.push([8.1, -1.95], [spot.x, -1.95]);
+    }
+    pts.push([spot.x, spot.z]);
+    return makePath2D(pts);
+  }
+
+  // Kitchen (snack) and game lounge live in the front-edge strip, which shifts with extra rows.
+  if (extraRows > 0) {
+    // Extra rows occupy the old front strip: pass the break corner on its right and reach the front corridor.
+    pts.push([hub.x, aisleZ], [hub.x, hub.z], [2.55, 10.3], [2.55, 12.95], [2.55, spot.z], [spot.x, spot.z]);
+  } else if (spot.kind === 'snack') {
+    // Approach the kitchen from its right end, then walk along the counter front.
+    pts.push([-4.25, aisleZ], [-4.25, spot.z], [spot.x, spot.z]);
+  } else {
+    // Game lounge: step forward right of the break corner, then walk along the screens.
+    pts.push([2.55, aisleZ], [2.55, spot.z], [spot.x, spot.z]);
+  }
   return makePath2D(pts);
 }

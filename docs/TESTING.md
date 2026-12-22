@@ -16,8 +16,10 @@ Test environment CLIs:
 | --- | --- | --- | --- |
 | Sandbox E2E (hiring, live catalog, team relay, stop, firing, cleanup) | `node scripts/e2e-sandbox.mjs` | **25 / 25 PASS** | [`testing/e2e-sandbox.log`](testing/e2e-sandbox.log) |
 | Idle breaks E2E (walk → water / tea / lunch / nap → walk back) | `node scripts/e2e-idle-breaks.mjs` | **18 / 18 PASS** | [`testing/e2e-idle-breaks.log`](testing/e2e-idle-breaks.log) |
+| Super office E2E (gated pipelines, night mode, kitchen/TT/games, 360° UI, secure approvals) | `node scripts/e2e-super-office.mjs` | **17 / 17 PASS** | [`testing/e2e-super-office.log`](testing/e2e-super-office.log) |
 | Visual UI review E2E (local app → mark → fix → reload) | `node scripts/e2e-visual-review.mjs` | **15 / 15 PASS** | [`testing/e2e-visual-review.log`](testing/e2e-visual-review.log) |
 | Built-in firing E2E | `node scripts/e2e-base-fire.mjs` | **6 / 6 PASS** | [`testing/e2e-base-fire.log`](testing/e2e-base-fire.log) |
+| Unit tests — gates, mesh gate, approvals (real server + stub CLI) | `node --test test/gates.test.mjs test/approvals.test.mjs` | **7 / 7 PASS** | — |
 | TypeScript | `npx tsc --noEmit` | **PASS** — 0 errors | — |
 | Renderer build | `npm run build` | **PASS** — Vite 8 production bundle | — |
 | Windows packaging | `npm run pack` / `npm run dist` | **PASS** — NSIS installer + portable `.exe` + unpacked app | — |
@@ -35,8 +37,8 @@ Command: `npm run build && node scripts/e2e-sandbox.mjs` · Raw log: [`testing/e
 | 3D office | New floor opens with 10 cubicles / desk text boxes | PASS |
 | Live catalog | Discovers 53 models across 3 CLIs (4 Codex, 8 Claude, 41 OpenCode) | PASS |
 | Efforts | Codex GPT-5.6 Terra exposes `ultra`; OpenCode efforts follow models.dev (DeepSeek `default/low/high/max`, Big Pickle `default` only) | PASS |
-| JD templates | Picker lists 15 templates (10 core-team JDs + 4 extra roles + placeholder) | PASS |
-| Employee hire | Selecting the Data Scientist JD prefills role, summary, skills, responsibilities & GitHub sources; creating generates role, panel, 9-step / 4-source playbook, `docs/team/<id>.md`, stored JD fields, and an extra-row cubicle at **row 2, seat col 1** (beside the break corner) | PASS |
+| JD templates | Picker lists all 65 role templates (10 core-team JDs + 31 specialist roles + 24 game/3D studio roles + placeholder = 66 options); every template maps to gated pipeline v4 (GATE_VERSION 4) | PASS |
+| Employee hire | Selecting the Data Scientist JD prefills role, summary, skills, responsibilities & GitHub sources; creating generates role, panel, gated playbook (9 steps incl. revalidation loop + 4 sources), `docs/team/<id>.md`, stored JD fields, and an extra-row cubicle at **row 2, seat col 1** (beside the break corner) | PASS |
 | CLI / model / effort | Switching to OpenCode prefills DeepSeek V4.1 Flash with valid default effort `high`, 41 model options, effort list `default/low/high/max`, live CLI preview `opencode run --auto -m …#high` → `#low` | PASS |
 | Thought cloud | Cloud pops over the custom employee while working (`Workspace files scanned ✓ — moving on`) | PASS |
 | Team task + relay | Team task modal led by custom employee **Rohan Das** (Data Scientist) → lead writes `docs/team/team-kickoff.md` and emits a relay directive → backend (Arjun, OpenCode low) is dispatched automatically, writes `docs/backend/kickoff-ack.md`, finishes (settled in 14 s) | PASS |
@@ -81,10 +83,11 @@ Runs on a fresh 10-agent floor (L-shaped front bay holding the break corner) and
 - **Walkers:** `BreakCorner.tsx` animates a standing/walking rig for each away agent using sampled polyline paths from `layout.ts` (`buildBreakPath`): slide out of the cubicle → column corridor gap → aisle behind row 1 → break-corner walkway between the water cooler and vending machine → station. Back-row agents detour around the lounge sofa; custom-row agents (cols 0, 1, 3, 4) use the side gaps or the open center bay.
 - **Activities:** water cooler (paper cup + bubbling bottle), vending machine (`TEA · SNACKS · DRINKS`, colored cans, lit keypad, steaming mug), lunch table (stool, sandwich, fruit bowl, drinks, flowers), nap beanbag (reclined character, eyes closed, slow breathing, 😴 badge).
 - **Station art / UI:** compact emoji badges (`.break-bubble[data-kind][data-phase]`) follow each walker and bob while doing the activity; desk boxes get an amber away dot + `.is-away` styling; hover titles carry the full sentence. Screenshots: [`screenshots/09-idle-breaks.png`](screenshots/09-idle-breaks.png) and [`screenshots/10-custom-layout.png`](screenshots/10-custom-layout.png).
+- **Extended activities (super office):** the same simulator also drives `snack` (cook at the kitchen hob, front-left strip), `tt` (up to two agents at the table-tennis table with a live rallying ball) and `game` (TV platformer + NEXUS ARCADE cabinet in the front-right game lounge). Away labels read `Away · cooking a snack in the kitchen` / `Away · playing table tennis` / `Away · playing video games` / `Away · playing arcade games`; the E2E away-status regex covers all eight activities. Screenshot: [`screenshots/13-kitchen-tt-games.png`](screenshots/13-kitchen-tt-games.png).
 - **Deterministic test hook (no effect unless dispatched):**
 
   ```js
-  // Force an activity (kind: water | tea | lunch | nap); optional stayMs / speed for quick cycles
+  // Force an activity (kind: water | tea | lunch | nap | snack | tt | game); optional stayMs / speed for quick cycles
   window.dispatchEvent(new CustomEvent('nexus:break', { detail: { agentId: 'qa', kind: 'water' } }));
   // Clear active breaks and pause automatic breaks for 2 minutes (used by docs/tests)
   window.dispatchEvent(new CustomEvent('nexus:break', { detail: { clear: true } }));
@@ -92,7 +95,45 @@ Runs on a fresh 10-agent floor (L-shaped front bay holding the break corner) and
 
 ---
 
-## 3. Visual UI review E2E — `scripts/e2e-visual-review.mjs`
+## 3. Super office E2E — `scripts/e2e-super-office.mjs`
+
+Command: `npm run build && node scripts/e2e-super-office.mjs` · Raw log: [`testing/e2e-super-office.log`](testing/e2e-super-office.log)
+
+Runs on a fresh disposable floor, switches to the Lumen demo for Frame Studio, then returns for the approval round-trips:
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Disposable project created and loaded in the desktop app | PASS |
+| 2 | All 10 built-in agents expose gated pipelines (7–8 gates each, pipeline steps match gates: backend 8, frontend 8, designer 7, qa 7, pm 7, devops 8, business-po 7, whitehat 7, game-designer 8, composer 7) | PASS |
+| 3 | Game Designer carries the **mesh gate** + 360° turntable gate: 8 gates · 8 skills · 9 GitHub sources | PASS |
+| 4 | **Lights off** toggle darkens scene & stage (`is-night`), `aria-pressed=true`; monitors-only glow screenshot `super-00-night.png` | PASS |
+| 5 | Lights come back on when toggled off | PASS |
+| 6 | Forced free-agent activities: 2 × `game`, 1 × `snack`, 2 × `tt` run together (`game,game,snack,tt,tt`) | PASS |
+| 7 | New activities show named away statuses and bubbles (cooking a snack in the kitchen / playing table tennis / playing arcade games & video games) | PASS |
+| 8 | Frame Studio **360° UI** wraps the Lumen frame onto 13 curved 3D slices with HUD `360° UI · yaw 13° · tilt -3°` | PASS |
+| 9 | Dragging orbits the UI in real time (yaw 13° → 85°); screenshot `super-02-ui360.png` | PASS |
+| 10 | Agent asks for a staging DB password via `[[nexus-approval]]`; block is stripped from visible chat and stored as pending approval (`password: Staging DB password`) | PASS |
+| 11 | An **approval message bubble over the agent** shows the request + **Open terminal** button | PASS |
+| 12 | Desk box shows `is-approval` and the top bar shows the `1 approval` chip | PASS |
+| 13 | **Open terminal** opens the masked secure terminal (`type=password`) with title, prompt, why, Approve & Deny | PASS |
+| 14 | Submitting the secret closes the modal and starts the continuation run (`Approved in secure terminal — secret provided privately. Continue.`); no secret in the message | PASS |
+| 15 | Continuation run completes (`done`) and clears the pending approval | PASS |
+| 16 | The secret (`St4ging-QA-Secret!`) is **not found** in any project/chat/log file on disk | PASS |
+| 17 | Deny flow: `approval` kind has **no** password field; Deny records `Denied: Deploy to production` and the continuation completes with a safe-alternative reply | PASS |
+
+Screenshots (run artifacts): `super-00-night.png`, `super-01-activities.png`, `super-02-ui360.png`, `super-03-approval-bubble.png`, `super-04-secure-terminal.png`, `super-05-after-approval.png`. Curated copies live in [`screenshots/12-night-mode.png`](screenshots/12-night-mode.png), [`screenshots/13-kitchen-tt-games.png`](screenshots/13-kitchen-tt-games.png), [`screenshots/14-ui-360.png`](screenshots/14-ui-360.png), [`screenshots/15-approval-bubble.png`](screenshots/15-approval-bubble.png), [`screenshots/16-secure-terminal.png`](screenshots/16-secure-terminal.png).
+
+**What is being exercised**
+
+- **Gated pipelines v4:** `shared/gates.js` defines `GATE_VERSION = 4`, 10 built-in agent gates (check + required proof each), 15 family gate sets, mesh checks, deploy gates, the universal revalidation loop and the approval guide. `shared/catalog.js` upgrades all built-in roles, extra roles and game/3D studio templates; the brief sent to every CLI includes `gateProtocolText(agent)` and existing sessions are refreshed once when `GATE_VERSION` changes.
+- **Mesh gate:** `tools/nexus-mesh-check.mjs` (dependency-free GLB/glTF/OBJ/STL/FBX validator) is wired into `server/quality.mjs` for model deliverables; Blender inspection/motion checks augment it when Blender is installed.
+- **Night mode:** persisted `lightsOff` state (`localStorage: nexus:lights-off`), night skyline windows, dimmed zone lights and per-cubicle monitor halos + accent `pointLight`s; game-lounge screens keep glowing.
+- **360° UI:** `src/components/Ui360View.tsx` renders 13 CSS-3D slices on a 130° arc with live yaw/tilt HUD, pointer drag (yaw/tilt), wheel zoom, auto-sway and reset; toggled from Frame Studio's **360° UI** button (disabled for video frames).
+- **Approvals:** `server/approvals.mjs` parses the protocol block + raw CLI prompts, keeps pending approvals on the project and an in-memory single-use secret vault (TTL 10 min). `POST /api/projects/:id/approvals/:approvalId/respond` approves/denies, queues a continuation prompt that never contains the secret, and injects the secret only via child env `NEXUS_APPROVAL_SECRET`. The report dialog is suppressed while a run waits for approval (fixed so it cannot cover the approval bubble/terminal in the desktop UI).
+
+---
+
+## 4. Visual UI review E2E — `scripts/e2e-visual-review.mjs`
 
 Command: `node scripts/e2e-visual-review.mjs` · Raw log: [`testing/e2e-visual-review.log`](testing/e2e-visual-review.log)
 
@@ -124,7 +165,7 @@ Docs images: [`screenshots/07-visual-review.png`](screenshots/07-visual-review.p
 
 ---
 
-## 4. Built-in firing E2E — `scripts/e2e-base-fire.mjs`
+## 5. Built-in firing E2E — `scripts/e2e-base-fire.mjs`
 
 Command: `node scripts/e2e-base-fire.mjs` · Raw log: [`testing/e2e-base-fire.log`](testing/e2e-base-fire.log)
 
@@ -139,7 +180,7 @@ Command: `node scripts/e2e-base-fire.mjs` · Raw log: [`testing/e2e-base-fire.lo
 
 ---
 
-## 5. Relay + Frame Studio verification (OpenCode → Codex Designer → Frame Studio)
+## 6. Relay + Frame Studio verification (OpenCode → Codex Designer → Frame Studio)
 
 Earlier end-to-end run on the Lumen project (development log from the original relay verification):
 
@@ -162,7 +203,7 @@ RELAY SETTLE WAIT: 104 s
 
 ---
 
-## 6. Live CLI / model catalog verification
+## 7. Live CLI / model catalog verification
 
 `GET /api/catalog?refresh=1` on the development machine:
 
@@ -192,7 +233,7 @@ RELAY SETTLE WAIT: 104 s
 
 ---
 
-## 7. Build & packaging verification
+## 8. Build & packaging verification
 
 | Step | Command | Result |
 | --- | --- | --- |
@@ -210,7 +251,20 @@ Notes:
 
 ---
 
-## 8. Manual / not fully automatable checks
+## 9. Unit tests — gates, mesh gate & approvals
+
+Command: `node --test test/gates.test.mjs test/approvals.test.mjs` · **7 / 7 PASS**
+
+| Test file | What it proves |
+| --- | --- |
+| `test/gates.test.mjs` | Catalog has 10 built-in specialists + 65 hiring templates, every role has 7–8 gated steps; JD templates resolve to the right gate families including 3D/mesh; approval block parsing hides the block and sanitises fields; the secret vault is single-use and continuation prompts never contain the secret; raw CLI password / `[y/N]` prompt detection ignores normal logs; mesh validator accepts a valid GLB and rejects missing normals/UVs, degenerate faces and tiny bounds (also OBJ/STL). |
+| `test/approvals.test.mjs` | Spins up a real Nexus server with a stand-in `opencode` CLI: `[[nexus-approval]]` request → pending approval & stripped chat → password approval without secret rejected (400) → approve with one-time secret → continuation receives it **only** via `NEXUS_APPROVAL_SECRET` (prompt has no secret) → chat, `.nexus/project.json` and `.nexus/chats/frontend.json` contain no secret → deny flow runs with no secret env and records `Denied: …` → a resolved approval cannot be answered twice (404). |
+
+Note: the pre-existing goals/quality/queue test files rely on POSIX shebang stub CLIs / Blender / FFmpeg / Chrome and fail in this Windows environment for reasons unrelated to this batch; the new gate and approval tests above pass on Windows.
+
+---
+
+## 10. Manual / not fully automatable checks
 
 - **Native folder picker** (`Browse…` in New project) uses Electron `dialog.showOpenDialog` via `window.nexus.pickFolder`; the typed-path flow and the open-folder IPC are covered automatically.
 - **Claude Code live prompt** on this machine fails upstream with `oauth_org_not_allowed` (billing/org). Nexus displays a friendly message with the raw CLI error and suggests switching to Codex/OpenCode; switching models works. Stop-run behavior was verified independently for both Claude Code and OpenCode DeepSeek trees (`POST /stop → 200 {"stopped":true}`, active runs `0`, assistant status `stopped`).

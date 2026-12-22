@@ -1005,3 +1005,296 @@ export function makePosterTexture(art: number): THREE.CanvasTexture {
   }
   return finishTexture(canvas);
 }
+
+/* ==========================================================================
+   Lights-off mode, kitchen, game lounge & arcade textures
+   ========================================================================== */
+
+/** Additive white radial glow used for monitor halos at night. */
+export function makeGlowTexture(): THREE.CanvasTexture {
+  const { canvas, ctx } = canvas2d(128, 128);
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 63);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.42)');
+  g.addColorStop(0.72, 'rgba(255,255,255,0.12)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  return finishTexture(canvas, { srgb: false, aniso: 2 });
+}
+
+/** Night city view for the office windows when the lights are off. */
+export function makeNightWindowTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 384;
+  const { canvas, ctx } = canvas2d(W, H);
+  const rand = mulberry32(4242);
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#040817');
+  sky.addColorStop(0.45, '#0b1630');
+  sky.addColorStop(0.8, '#142342');
+  sky.addColorStop(1, '#1d2f4f');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 90; i++) {
+    ctx.fillStyle = `rgba(210,228,255,${0.25 + rand() * 0.6})`;
+    const r = rand() > 0.85 ? 1.6 : 0.9;
+    ctx.beginPath();
+    ctx.arc(rand() * W, rand() * H * 0.55, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const moon = ctx.createRadialGradient(392, 78, 4, 392, 78, 70);
+  moon.addColorStop(0, 'rgba(214,228,255,0.55)');
+  moon.addColorStop(0.35, 'rgba(180,205,255,0.16)');
+  moon.addColorStop(1, 'rgba(180,205,255,0)');
+  ctx.fillStyle = moon;
+  ctx.fillRect(300, 0, 200, 170);
+  ctx.fillStyle = '#e6eeff';
+  ctx.beginPath();
+  ctx.arc(392, 78, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0b1630';
+  ctx.beginPath();
+  ctx.arc(403, 70, 22, 0, Math.PI * 2);
+  ctx.fill();
+  const drawSkyline = (baseY: number, color: string, minH: number, maxH: number, winChance: number) => {
+    ctx.fillStyle = color;
+    for (let x = -10; x < W; ) {
+      const w = 22 + rand() * 36;
+      const h = minH + rand() * (maxH - minH);
+      ctx.fillRect(x, baseY - h, w, h + 80);
+      for (let wy = baseY - h + 10; wy < baseY - 8; wy += 13) {
+        for (let wx = x + 5; wx < x + w - 6; wx += 9) {
+          if (rand() < winChance) {
+            ctx.fillStyle = rand() > 0.35 ? 'rgba(255,214,130,0.92)' : 'rgba(140,220,255,0.85)';
+            ctx.fillRect(wx, wy, 4, 6);
+            ctx.fillStyle = color;
+          }
+        }
+      }
+      x += w + 4 + rand() * 5;
+    }
+  };
+  drawSkyline(H * 0.86, '#0d1830', 50, 130, 0.16);
+  drawSkyline(H * 0.99, '#070f20', 70, 180, 0.3);
+  const glow = ctx.createLinearGradient(0, H * 0.78, 0, H);
+  glow.addColorStop(0, 'rgba(255,176,102,0)');
+  glow.addColorStop(1, 'rgba(255,176,102,0.26)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, H * 0.78, W, H * 0.22);
+  return finishTexture(canvas);
+}
+
+/** White subway-tile backsplash for the kitchen. */
+export function makeKitchenTileTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 512;
+  const { canvas, ctx } = canvas2d(W, H);
+  ctx.fillStyle = '#d8d2c6';
+  ctx.fillRect(0, 0, W, H);
+  const cols = 4;
+  const rows = 10;
+  const tw = W / cols;
+  const th = H / rows;
+  for (let r = 0; r < rows; r++) {
+    const off = r % 2 ? -tw / 2 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * tw + off + 3;
+      const y = r * th + 3;
+      const g = ctx.createLinearGradient(x, y, x, y + th - 6);
+      g.addColorStop(0, '#fffdf7');
+      g.addColorStop(1, '#efe9dc');
+      ctx.fillStyle = g;
+      rr(ctx, x, y, tw - 6, th - 6, 6);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillRect(x + 8, y + 4, tw - 24, 3);
+    }
+  }
+  return finishTexture(canvas);
+}
+
+/** Arcade cabinet marquee: neon NEXUS ARCADE sign. */
+export function makeArcadeMarqueeTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 128;
+  const { canvas, ctx } = canvas2d(W, H);
+  const rand = mulberry32(77);
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#1b0b3a');
+  bg.addColorStop(0.5, '#3b0f5c');
+  bg.addColorStop(1, '#0b1f4a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 26; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${0.25 + rand() * 0.5})`;
+    ctx.fillRect(rand() * W, rand() * H, 2, 2);
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = "800 54px 'Space Grotesk', 'Segoe UI', sans-serif";
+  ctx.shadowColor = '#ff4fd8';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = '#ffe3fb';
+  ctx.fillText('NEXUS ARCADE', W / 2, H / 2 + 2);
+  ctx.shadowColor = '#38bdf8';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = '#9be7ff';
+  ctx.font = "700 15px 'JetBrains Mono', monospace";
+  ctx.fillText('INSERT COIN · 1UP · HI-SCORE', W / 2, H - 14);
+  ctx.shadowBlur = 0;
+  return finishTexture(canvas);
+}
+
+/** Pixel-art space shooter screen for the arcade cabinet. */
+export function makeArcadeScreenTexture(): THREE.CanvasTexture {
+  const W = 256;
+  const H = 192;
+  const { canvas, ctx } = canvas2d(W, H);
+  const rand = mulberry32(909);
+  ctx.fillStyle = '#05060f';
+  ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 46; i++) {
+    ctx.fillStyle = `rgba(140,180,255,${0.25 + rand() * 0.55})`;
+    ctx.fillRect(Math.floor(rand() * W), Math.floor(rand() * H), 2, 2);
+  }
+  const colors = ['#ff4fd8', '#38bdf8', '#facc15', '#4ade80'];
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 7; c++) {
+      const x = 26 + c * 30;
+      const y = 34 + r * 22;
+      ctx.fillStyle = colors[r];
+      ctx.fillRect(x + 4, y, 12, 6);
+      ctx.fillRect(x, y + 6, 20, 6);
+      ctx.fillRect(x + 2, y + 12, 4, 4);
+      ctx.fillRect(x + 14, y + 12, 4, 4);
+      ctx.fillStyle = '#05060f';
+      ctx.fillRect(x + 5, y + 5, 3, 3);
+      ctx.fillRect(x + 12, y + 5, 3, 3);
+    }
+  }
+  ctx.fillStyle = '#4ade80';
+  ctx.fillRect(112, 164, 32, 6);
+  ctx.fillRect(120, 156, 16, 8);
+  ctx.fillRect(126, 148, 4, 10);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(114, 168, 5, 10);
+  ctx.fillRect(137, 168, 5, 10);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(127, 96, 3, 18);
+  ctx.font = "700 13px 'JetBrains Mono', monospace";
+  ctx.fillStyle = '#fef08a';
+  ctx.fillText('SCORE 0420', 10, 16);
+  ctx.fillStyle = '#fb7185';
+  ctx.fillText('HI 9999', 172, 16);
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(108 + i * 14, 10, 8, 8);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
+  return finishTexture(canvas);
+}
+
+/** Colorful side-scrolling platformer screen for the game lounge TV. */
+export function makeTvGameTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 288;
+  const { canvas, ctx } = canvas2d(W, H);
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#2a1d7a');
+  sky.addColorStop(0.5, '#7c3aed');
+  sky.addColorStop(0.82, '#fb7185');
+  sky.addColorStop(1, '#fdba74');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+  const sun = ctx.createLinearGradient(0, 70, 0, 190);
+  sun.addColorStop(0, '#fef08a');
+  sun.addColorStop(0.55, '#fb923c');
+  sun.addColorStop(1, '#ec4899');
+  ctx.fillStyle = sun;
+  ctx.beginPath();
+  ctx.arc(360, 146, 78, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(124,58,237,0.55)';
+  for (let y = 122; y < 220; y += 13) ctx.fillRect(280, y, 160, 4);
+  ctx.fillStyle = '#3b1d6e';
+  ctx.beginPath();
+  ctx.moveTo(0, 210);
+  for (let x = 0; x <= W; x += 32) ctx.lineTo(x, 172 + Math.sin(x * 0.035) * 26 + Math.sin(x * 0.09) * 8);
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
+  ctx.fill();
+  const floorY = 214;
+  const ground = ctx.createLinearGradient(0, floorY, 0, H);
+  ground.addColorStop(0, '#1e1b4b');
+  ground.addColorStop(1, '#0f0a24');
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, floorY, W, H - floorY);
+  ctx.strokeStyle = 'rgba(94,234,212,0.55)';
+  ctx.lineWidth = 2;
+  for (let x = -40; x < W + 80; x += 44) {
+    ctx.beginPath();
+    ctx.moveTo(x, floorY);
+    ctx.lineTo(x - 36, H);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, floorY + i * 18 + 4);
+    ctx.lineTo(W, floorY + i * 18 + 4);
+    ctx.stroke();
+  }
+  const platforms: Array<[number, number, number, number, string]> = [
+    [24, 196, 128, 16, '#fbbf24'],
+    [188, 160, 104, 14, '#38bdf8'],
+    [330, 204, 134, 16, '#f472b6'],
+  ];
+  for (const [x, y, w, h, c] of platforms) {
+    ctx.fillStyle = c;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(x, y, w, 4);
+  }
+  for (const [x, y] of [[86, 160], [112, 160], [230, 122], [264, 122], [392, 164], [430, 164]]) {
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(x, y, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(x - 2, y - 5, 4, 10);
+  }
+  const hx = 70;
+  const hy = 162;
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(hx + 6, hy, 20, 8);
+  ctx.fillStyle = '#fde68a';
+  ctx.fillRect(hx + 8, hy + 8, 16, 12);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(hx + 2, hy + 20, 28, 16);
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(hx + 6, hy + 36, 8, 12);
+  ctx.fillRect(hx + 18, hy + 36, 8, 12);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(hx + 24, hy + 24, 10, 5);
+  ctx.fillStyle = '#a3e635';
+  ctx.beginPath();
+  ctx.arc(446, 196, 14, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(432, 196, 28, 8);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(440, 186, 4, 5);
+  ctx.fillRect(450, 186, 4, 5);
+  ctx.fillStyle = 'rgba(2,6,23,0.55)';
+  ctx.fillRect(0, 0, W, 34);
+  ctx.font = "700 17px 'JetBrains Mono', monospace";
+  ctx.fillStyle = '#fef08a';
+  ctx.fillText('SCORE 0420', 14, 23);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText('WORLD 1-1', 200, 23);
+  ctx.fillStyle = '#fb7185';
+  ctx.fillText('♥ ♥ ♥', 416, 23);
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
+  return finishTexture(canvas);
+}

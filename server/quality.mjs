@@ -28,7 +28,7 @@ import { TOOLS_DIR, reviewGuide, studioSkills, studioTools } from './studio.mjs'
 export const LEVELS = ['full', 'measure', 'off'];
 const MAX_ROUNDS = Math.max(0, Number(process.env.NEXUS_GATE_ROUNDS ?? 3));
 const TOOL_MS = 200000;
-const CHECKED_KINDS = new Set(['task', 'team', 'handoff', 'visual', 'rework', 'relay']);
+const CHECKED_KINDS = new Set(['task', 'team', 'handoff', 'visual', 'rework', 'relay', 'approval']);
 const SKIP_DIRS = /^(node_modules|dist|build|out|release|coverage|vendor|references?|test-results|playwright-report|textures|materials|frames|Library|Temp|Intermediate|DerivedDataCache|__pycache__)$/;
 
 const KINDS = {
@@ -119,16 +119,33 @@ async function measureFile(project, { kind, file }) {
   const node = (tool, ...args) => runTool(process.execPath, [path.join(TOOLS_DIR, tool), ...args], { ELECTRON_RUN_AS_NODE: '1', NEXUS_FFMPEG: t.ffmpeg || 'ffmpeg', NEXUS_FFPROBE: t.ffprobe || 'ffprobe' });
   const verdict = (r, facts) => (r ? (r.ok ? { problems: r.problems || [], facts } : { problems: [`It could not be checked: ${r.error}`] }) : { problems: [], note: 'The measurement did not finish.' });
   if (kind === 'model') {
-    if (!t.blender) return { problems: [], note: 'Blender is not installed.' };
+    // Mesh gate: fast structural validation (glTF rules, topology, normals, UVs, budgets, rig, loop seams, LODs).
+    const problems = [];
+    const facts = [];
+    const mesh = await node('nexus-mesh-check.mjs', abs);
+    if (!mesh) return { problems: [], note: 'The mesh check did not finish.' };
+    if (mesh.error) problems.push(`Mesh gate could not read the file: ${mesh.error}`);
+    else {
+      problems.push(...(mesh.problems || []));
+      if (mesh.facts) facts.push(mesh.facts);
+    }
+    if (!t.blender) {
+      facts.push('Blender deep-inspect skipped (not installed)');
+      return { problems, facts: facts.join(' · ') };
+    }
     const blender = (...args) => runTool(t.blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(TOOLS_DIR, 'nexus3d.py'), '--', ...args]);
     const seen = await blender('inspect', abs);
-    const result = verdict(seen, seen?.ok ? `${seen.triangles} triangles, ${seen.size_m?.join(' × ')} m, ${seen.bones} bones, clips: ${seen.clips?.join(', ') || 'none'}` : '');
-    // Broken pieces fly apart on purpose, so tearing is only a fault in things with a skeleton of their own.
-    if (seen?.ok && seen.bones && seen.clips?.some((c) => !/shatter|break|destroy/i.test(c))) {
-      const motion = await blender('motion', abs);
-      if (motion?.ok) result.problems.push(...motion.problems.filter((p) => !/^(shatter|break|destroy)/i.test(p)));
+    if (seen?.ok) {
+      facts.push(`Blender: ${seen.triangles} triangles, ${seen.size_m?.join(' × ')} m, ${seen.bones} bones, clips: ${seen.clips?.join(', ') || 'none'}`);
+      // Broken pieces fly apart on purpose, so tearing is only a fault in things with a skeleton of their own.
+      if (seen.bones && seen.clips?.some((c) => !/shatter|break|destroy/i.test(c))) {
+        const motion = await blender('motion', abs);
+        if (motion?.ok) problems.push(...motion.problems.filter((p) => !/^(shatter|break|destroy)/i.test(p)));
+      }
+    } else if (seen && !seen.ok) {
+      problems.push(`Blender could not inspect the model: ${seen.error || 'unknown error'}`);
     }
-    return result;
+    return { problems, facts: facts.join(' · ') };
   }
   if (kind === 'video' || kind === 'sound') {
     if (!t.ffmpeg || !t.ffprobe) return { problems: [], note: 'FFmpeg is not installed.' };
@@ -261,6 +278,8 @@ export function holdForCheck(project, run, message) {
     onGateRun(project, run, message);
     return true;
   }
+  // Waiting for the founder's approval in the secure terminal: the quality check starts after the continuation run.
+  if (run.approvalRequest || project.agents[run.agentId]?.approval?.status === 'pending') return false;
   if (message.status !== 'done' || run.goal || !CHECKED_KINDS.has(run.kind) || levelOf(project) === 'off') return false;
   const state = project.agents[run.agentId];
   const files = madeBy(project, run, message);

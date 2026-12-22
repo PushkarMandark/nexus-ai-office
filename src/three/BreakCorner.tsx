@@ -594,6 +594,65 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
         headRY = 0.28;
         headZ = Math.sin(t * 0.7 + ph) * 0.05;
         eyeY = 0.09;
+      } else if (spot.pose === 'cook') {
+        // Kitchen: stirring a pan on the hob and flipping a pancake now and then.
+        const stir = Math.sin(t * 5.4 + ph);
+        const fcyc = (t * 0.42 + ph * 0.17) % 1;
+        const flip = fcyc < 0.18 ? Math.sin((fcyc / 0.18) * Math.PI) : 0;
+        poseY = 0;
+        bodyRX = 0.1 + Math.sin(t * 1.3 + ph) * 0.02;
+        legLx = -0.06;
+        legRx = 0.06;
+        kneeL = 0.1;
+        kneeR = 0.1;
+        armLx = -0.66 + stir * 0.05;
+        foreLx = -0.78;
+        armRx = -0.7 - flip * 0.38;
+        foreRx = -0.62 - flip * 0.55;
+        armLz = 0.17;
+        armRz = -0.15;
+        headRX = 0.22 - flip * 0.1 + Math.sin(t * 1.6 + ph) * 0.02;
+        headRY = Math.sin(t * 0.6 + ph) * 0.12;
+        eyeY = Math.sin(t * 0.8 + ph) > 0.965 ? 0.14 : 1;
+      } else if (spot.pose === 'tt') {
+        // Table tennis: ready stance, knees bent, paddle arm swinging through the stroke.
+        const swing = Math.sin(t * 6.6 + ph);
+        poseY = -0.025 + Math.abs(Math.sin(t * 6.6 + ph)) * 0.03;
+        bodyRX = 0.12 + swing * 0.03;
+        legLx = -0.3;
+        legRx = 0.24;
+        kneeL = 0.38;
+        kneeR = 0.26;
+        armLx = -0.36 + swing * 0.14;
+        foreLx = -0.88;
+        armRx = -0.58 + swing * 0.48;
+        foreRx = -0.92 - swing * 0.3;
+        armLz = 0.24;
+        armRz = -0.18;
+        headRX = 0.05;
+        headRY = swing * 0.12;
+        headZ = swing * 0.025;
+        eyeY = 1;
+      } else if (spot.pose === 'game') {
+        // Video games: controller held in both hands, leaning and bouncing with the on-screen action.
+        const hype = Math.max(0, Math.sin(t * 2.4 + ph));
+        const wiggle = Math.sin(t * 5.2 + ph);
+        poseY = -0.03 + hype * 0.035;
+        bodyRX = 0.1 + Math.sin(t * 3.1 + ph) * 0.035;
+        legLx = -0.1;
+        legRx = -0.1;
+        kneeL = 0.2;
+        kneeR = 0.2;
+        armLx = -0.62 + wiggle * 0.055;
+        foreLx = -1.18;
+        armRx = -0.64 - wiggle * 0.055;
+        foreRx = -1.16;
+        armLz = 0.25;
+        armRz = -0.25;
+        headRX = 0.02 + Math.sin(t * 2.1 + ph) * 0.04;
+        headRY = Math.sin(t * 1.3 + ph) * 0.08;
+        headZ = Math.sin(t * 3.4 + ph) * 0.04;
+        eyeY = Math.sin(t * 0.9 + ph) > 0.96 ? 0.14 : 1;
       } else {
         // Standing at the water cooler or vending machine, sipping from a cup/mug.
         poseY = Math.sin(t * 0.9 + ph) * 0.008;
@@ -792,6 +851,82 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
                   <RoundedBox args={[0.21, 0.04, 0.19]} radius={0.018} smoothness={2} position={[0, 0.062, 0]} castShadow>
                     <meshStandardMaterial color="#e8c07d" roughness={0.75} />
                   </RoundedBox>
+                </group>
+              )}
+
+              {spot.kind === 'snack' && (
+                <group position={[0, -0.46, 0.12]} rotation={[0.95, 0, 0]}>
+                  {/* Frying pan handle + pan + pancake */}
+                  <mesh position={[0, 0.12, -0.16]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+                    <cylinderGeometry args={[0.026, 0.032, 0.34, 10]} />
+                    <meshStandardMaterial color="#1f2937" roughness={0.5} />
+                  </mesh>
+                  <mesh position={[0, 0.02, 0.2]} castShadow>
+                    <cylinderGeometry args={[0.22, 0.185, 0.075, 22]} />
+                    <meshStandardMaterial color="#334155" roughness={0.38} metalness={0.45} />
+                  </mesh>
+                  <mesh position={[0, 0.06, 0.2]}>
+                    <cylinderGeometry args={[0.19, 0.19, 0.02, 22]} />
+                    <meshStandardMaterial color="#475569" roughness={0.55} metalness={0.35} />
+                  </mesh>
+                  <mesh position={[0, 0.085, 0.2]} castShadow>
+                    <cylinderGeometry args={[0.115, 0.12, 0.04, 18]} />
+                    <meshStandardMaterial color="#e8b56b" roughness={0.7} />
+                  </mesh>
+                  <mesh position={[0.03, 0.108, 0.21]}>
+                    <cylinderGeometry args={[0.028, 0.03, 0.012, 10]} />
+                    <meshStandardMaterial color="#fde68a" roughness={0.5} />
+                  </mesh>
+                  <group ref={steamRef} position={[0, 0.14, 0.2]}>
+                    {[0, 1, 2].map((i) => (
+                      <mesh key={i} position={[0, 0.16 + i * 0.06, 0]}>
+                        <sphereGeometry args={[0.03, 8, 6]} />
+                        <meshBasicMaterial color="#ffffff" transparent opacity={0.5} depthWrite={false} />
+                      </mesh>
+                    ))}
+                  </group>
+                </group>
+              )}
+
+              {spot.kind === 'tt' && (
+                <group position={[0, -0.48, 0.1]} rotation={[0.25, 0, 0]}>
+                  <mesh position={[0, 0.06, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+                    <cylinderGeometry args={[0.03, 0.036, 0.22, 10]} />
+                    <meshStandardMaterial color="#d6ad77" roughness={0.6} />
+                  </mesh>
+                  <mesh position={[0, -0.08, 0.12]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+                    <cylinderGeometry args={[0.155, 0.155, 0.03, 22]} />
+                    <meshStandardMaterial color="#dc2626" roughness={0.55} />
+                  </mesh>
+                  <mesh position={[0, -0.08, 0.14]} rotation={[Math.PI / 2, 0, 0]}>
+                    <cylinderGeometry args={[0.13, 0.13, 0.014, 22]} />
+                    <meshStandardMaterial color="#1f2937" roughness={0.6} />
+                  </mesh>
+                </group>
+              )}
+
+              {spot.kind === 'game' && (
+                <group position={[0.03, -0.47, 0.12]} rotation={[0.15, -0.25, 0]}>
+                  <RoundedBox args={[0.26, 0.075, 0.15]} radius={0.035} smoothness={2} castShadow>
+                    <meshStandardMaterial color="#1f2937" roughness={0.5} />
+                  </RoundedBox>
+                  <RoundedBox args={[0.075, 0.04, 0.12]} radius={0.02} smoothness={2} position={[-0.12, -0.012, 0.01]}>
+                    <meshStandardMaterial color="#334155" roughness={0.5} />
+                  </RoundedBox>
+                  <RoundedBox args={[0.075, 0.04, 0.12]} radius={0.02} smoothness={2} position={[0.12, -0.012, 0.01]}>
+                    <meshStandardMaterial color="#334155" roughness={0.5} />
+                  </RoundedBox>
+                  {[
+                    [-0.07, 0.05, '#38bdf8'],
+                    [-0.02, 0.06, '#facc15'],
+                    [0.03, 0.06, '#f472b6'],
+                    [0.08, 0.05, '#4ade80'],
+                  ].map(([x, z, c], i) => (
+                    <mesh key={i} position={[Number(x), 0.045, Number(z)]} rotation={[-Math.PI / 2, 0, 0]}>
+                      <cylinderGeometry args={[0.018, 0.018, 0.014, 10]} />
+                      <meshStandardMaterial color={String(c)} emissive={String(c)} emissiveIntensity={0.6} toneMapped={false} roughness={0.4} />
+                    </mesh>
+                  ))}
                 </group>
               )}
             </group>

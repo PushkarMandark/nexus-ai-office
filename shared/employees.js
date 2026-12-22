@@ -1,4 +1,5 @@
 // Shared employee factory + avatar presets used by the New Employee modal and the server.
+import { resolveGates } from './gates.js';
 
 export const GENDERS = ['Female', 'Male', 'Non-binary', 'Prefer not to say'];
 
@@ -412,12 +413,13 @@ export function buildCustomAgent(input, existingIds = []) {
   const jdTemplateId = input.jdTemplateId ? String(input.jdTemplateId).slice(0, 60) : null;
   const tagline = summary ? (summary.length > 96 ? `${summary.slice(0, 95)}…` : summary) : `Brings ${skills.slice(0, 2).join(' & ') || role} to the floor.`;
 
+  const gates = resolveGates({ id, role, skills, tasks, jdTemplateId, custom: true });
   const pipeline = [
-    `Read the project brief, workspace and your onboarding brief (docs/team/${id}.md); align with your teammates.`,
-    ...tasks.slice(0, 5).map((t, i) => `${i === 0 ? 'Own your primary mandate' : `Own task ${i + 1}`}: ${t}`),
-    `Apply your core skills with world-class craft: ${skillsPhrase}.`,
-    `Use and adapt your GitHub libraries / custom prompts: ${sourcesText || 'study your local playbook and borrow proven open-source patterns'}.`,
-    'Save real artifacts in the workspace, verify your work, and finish with a concise summary + relay handoff.',
+    `[Gate 0 · Plan] Read the project brief, workspace and your onboarding brief (docs/team/${id}.md); restate the goal as measurable acceptance criteria and align with teammates.`,
+    ...tasks.slice(0, 5).map((t, i) => `[Gate ${i + 1} · ${i === 0 ? 'Primary mandate' : `Task ${i + 1}`}] ${t} — prove it with a real artifact in the workspace.`),
+    `[Craft gate] Apply your core skills to a professional standard: ${skillsPhrase}. Use your GitHub libraries / custom prompts: ${sourcesText || 'study your local playbook and borrow proven open-source patterns'}.`,
+    `[Gated delivery pipeline · ${gates.length} gates] ${gates.map((g) => `${g.id} ${g.name}`).join(' → ')}. Run each gate's check, fix the cause on failure and revalidate (up to 3 passes) before reporting done.`,
+    `[Deploy & report gate] Verify the built/running result (health, smoke flow, logs) when the task produces something runnable, then finish with gate checklist + proof, files changed, verify commands, open risks and relay handoff.`,
   ];
 
   const charter = `You are ${name}, ${age}, the ${role} at Nexus AI Office (${gender}) — a specialist hired by the founder for this project from a Job Description.
@@ -460,6 +462,7 @@ Work like a top-tier ${role}: inspect the workspace before acting, follow your e
     skills,
     quickPrompts,
     pipeline,
+    gates,
     github,
     custom: true,
     age,

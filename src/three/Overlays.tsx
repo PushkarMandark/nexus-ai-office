@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { Html } from '@react-three/drei';
-import type { AgentDef, Thought } from '../types';
+import { Lock, Terminal } from 'lucide-react';
+import type { AgentDef, ApprovalRequest, Thought } from '../types';
 import { ThoughtIcon } from '../components/ThoughtIcon';
 import { CHAR_LOCAL } from './layout';
 
@@ -13,16 +14,17 @@ type DeskLabelProps = {
   working: boolean;
   fired?: boolean;
   away?: boolean;
+  approval?: boolean;
   statusLine: string;
   portal: PortalRef;
   onClick: () => void;
 };
 
-export function DeskLabel({ agent, active, dimmed, working, fired = false, away = false, statusLine, portal, onClick }: DeskLabelProps) {
+export function DeskLabel({ agent, active, dimmed, working, fired = false, away = false, approval = false, statusLine, portal, onClick }: DeskLabelProps) {
   return (
     <Html position={[0, 1.03, 1.4]} portal={portal as RefObject<HTMLElement>} zIndexRange={[8, 2]} style={{ pointerEvents: 'none' }}>
       <div
-        className={`desk-label${active ? ' is-active' : ''}${working ? ' is-working' : ''}${fired ? ' is-fired' : ''}${away ? ' is-away' : ''}${dimmed ? ' is-dimmed' : ''}`}
+        className={`desk-label${active ? ' is-active' : ''}${working ? ' is-working' : ''}${fired ? ' is-fired' : ''}${away ? ' is-away' : ''}${approval ? ' is-approval' : ''}${dimmed ? ' is-dimmed' : ''}`}
         style={{ ['--accent' as string]: agent.color }}
         onClick={(e) => {
           e.stopPropagation();
@@ -115,6 +117,61 @@ export function ThoughtCloud({ agent, working, runThought, lastThought, portal, 
           </span>
           <span className="thought-cloud__tail" aria-hidden="true" />
           <span className="thought-cloud__tail thought-cloud__tail--sm" aria-hidden="true" />
+        </div>
+      </div>
+    </Html>
+  );
+}
+
+type ApprovalCloudProps = {
+  agent: AgentDef;
+  approval: ApprovalRequest;
+  portal: PortalRef;
+  onOpen: () => void;
+  onSelect: () => void;
+};
+
+/**
+ * Message bubble over an agent who is waiting for the founder's approval or a secret.
+ * The primary button opens the masked secure terminal for this request.
+ */
+export function ApprovalCloud({ agent, approval, portal, onOpen, onSelect }: ApprovalCloudProps) {
+  const needsSecret = approval.kind === 'password' || approval.kind === 'secret';
+  return (
+    <Html position={[CHAR_LOCAL.x, 3.3, CHAR_LOCAL.z + 0.12]} portal={portal as RefObject<HTMLElement>} zIndexRange={[26, 18]} style={{ pointerEvents: 'none' }}>
+      <div
+        className={`approval-cloud approval-cloud--${approval.kind}`}
+        style={{ ['--accent' as string]: agent.color }}
+        data-approval-id={approval.id}
+        data-agent={agent.id}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect();
+        }}
+      >
+        <div className="approval-cloud__inner">
+          <div className="approval-cloud__bubble">
+            <span className="approval-cloud__icon">
+              <Lock size={14} />
+            </span>
+            <div className="approval-cloud__text">
+              <strong>{agent.firstName} needs {needsSecret ? 'a secret' : approval.kind === 'approval' ? 'your approval' : 'your input'}</strong>
+              <span className="approval-cloud__title">{approval.title}</span>
+              <span className="approval-cloud__prompt">{approval.prompt}</span>
+              <button
+                type="button"
+                className="approval-cloud__btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpen();
+                }}
+              >
+                <Terminal size={12} /> Open terminal
+              </button>
+            </div>
+          </div>
+          <span className="approval-cloud__tail" aria-hidden="true" />
+          <span className="approval-cloud__tail approval-cloud__tail--sm" aria-hidden="true" />
         </div>
       </div>
     </Html>

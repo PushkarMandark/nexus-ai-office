@@ -1,5 +1,6 @@
 // Shared catalog used by both the Electron/Express backend and the React renderer.
 // Everything here is plain data so it can be imported from .mjs, .cjs (dynamic import) and .tsx.
+import { APPROVAL_GUIDE, GATE_LOOP, resolveGates } from './gates.js';
 
 export const PROVIDERS = {
   codex: {
@@ -253,7 +254,11 @@ Rules:
 - "to" must be a teammate id from the team directory in your brief. You may include several blocks (max 3 per message).
 - Nexus removes these blocks from your visible answer and automatically sends the directive + your latest output to that teammate. Set "needsReply": true only when you need their result returned to you; set false for one-way handoffs.
 - Use relays purposefully: design → frontend, frontend ↔ backend for API contracts, product/business specs → engineers, QA/security findings → owners, game design → frontend/backend, music/direction → game/frontend. Do not relay for trivial work or to ask questions you can answer yourself.
-- In a relayed task, do your part and finish with a concise summary; if the sender set needsReply=true, your result is automatically returned to them.`;
+- In a relayed task, do your part and finish with a concise summary; if the sender set needsReply=true, your result is automatically returned to them.
+
+${GATE_LOOP}
+
+${APPROVAL_GUIDE}`;
 
 /**
  * Frame-by-frame visualization protocol. Injected into the brief of roles that
@@ -759,6 +764,201 @@ export const AGENTS = [
     charter: `You are Amara Osei, a music composer, lyricist, dialogue writer and voice/screen director for games and video. Own the complete audio and dramatic direction. From the story or game brief, define tone, themes, motifs, instrumentation, tempo and references. Compose original music — render playable WAV/MIDI files using Python synthesis or other tools when available; otherwise deliver precise cue sheets, lead sheets and MIDI-style notation. Write original lyrics, dialogue scripts with subtext and distinct character voices, voice-over direction (tone, pacing, emotion, pronunciation), SFX palette and adaptive music logic for gameplay. Build frame-by-frame storyboards and shot lists for key sequences: shot number, timing, camera, action, dialogue/lyrics, music cue, VFX and transitions. Direct every actor and camera with clear performance notes, and render storyboard frames or animatics (under design/frames/ or audio/frames/ with a frames.json manifest for Frame Studio) when media tools allow. Save artifacts under audio/ and docs/audio/ or docs/direction/, plus a final cue and asset manifest. Be original, emotionally resonant and production-ready — no clichés.`,
   },
 ];
+
+/**
+ * v4 role upgrades — richer gated pipelines, deeper skill tags and extra curated GitHub sources
+ * synthesised from current best practice (Anthropic evaluator-optimizer, spec-kit, SRE/DORA,
+ * OWASP ASVS/API Top 10, WCAG 2.2, Khronos glTF gates, Playwright, Nielsen heuristics, EBU R128).
+ * Applied to the built-in definitions right before AGENT_MAP is built.
+ */
+const ROLE_UPGRADES = {
+  backend: {
+    skills: ['OpenAPI contracts', 'Observability', 'Caching & queues', 'OWASP API Top 10'],
+    github: [
+      { repo: 'OWASP/API-Security', why: 'OWASP API Security Top 10 (BOLA, auth, rate limits, SSRF) checklist for the security gate.' },
+      { repo: 'google/eng-practices', why: 'Google engineering practices for code review and change quality.' },
+      { repo: 'open-telemetry/opentelemetry-js', why: 'Traces and metrics for the observability and post-deploy gates.' },
+    ],
+    pipeline: [
+      '[Gate B1] Domain & contracts — extract entities, roles, journeys and success metrics from business/PM docs; inspect existing code and write assumptions/open questions.',
+      '[Gate B2] Architecture & API design — system design, data model, OpenAPI/typed contract, decision records and threat model before coding.',
+      '[Gate B3] Modular implementation — build services with validation, authn/authz, rate limits, structured logs, migrations, idempotency and clear error contracts.',
+      '[Gate B4] Automated tests — write and run business-rule, API/integration, unit and negative-path tests; fix every failure (proof: test output with pass counts).',
+      '[Gate B5] Security hardening — audit OWASP API Top 10 (BOLA/IDOR, auth bypass, injection, SSRF/CSRF, secrets, excessive data) and add regression tests.',
+      '[Gate B6] Reliability & performance — check indexes/query plans, pagination, timeouts/retries, caching/queues, graceful shutdown and hot-path timings.',
+      '[Gate B7] Revalidation loop — re-run the full suite, contract check and clean-start smoke after every fix (max 3 passes); fix root causes, never symptoms.',
+      '[Gate B8] Deploy verification — start the built service, probe health + one critical flow, inspect logs/version, record rollback steps (proof: HTTP status + log excerpt).',
+    ],
+  },
+  frontend: {
+    skills: ['WCAG 2.2 AA', 'Core Web Vitals', 'Playwright visual QA', '360° UI review'],
+    github: [
+      { repo: 'dequelabs/axe-core', why: 'Automated WCAG 2.2 accessibility checks in the browser.' },
+      { repo: 'GoogleChrome/web-vitals', why: 'Measure LCP/CLS/INP to enforce the Core Web Vitals budget.' },
+      { repo: 'microsoft/playwright', why: 'Deterministic UI tests with user-facing locators and screenshots.' },
+      { repo: 'w3c/wcag', why: 'WCAG 2.2 success criteria reference for the accessibility gate.' },
+    ],
+    pipeline: [
+      '[Gate F1] Visual plan & tokens — map every screen, state (default/hover/focus/active/disabled/loading/empty/error/success) and breakpoint from the brief and Designer specs.',
+      '[Gate F2] Accessible components — semantic HTML, reusable tokens/components, proper names/roles/labels, visible focus, keyboard operation and 44px+ targets.',
+      '[Gate F3] Every state & breakpoint — verify phone (360px), tablet and desktop: no clipped text, overlap, horizontal scroll or hidden actions.',
+      '[Gate F4] WCAG 2.2 AA — contrast (4.5:1 text, 3:1 large/UI), focus order, reduced motion, alt text, no keyboard traps; fix and re-test.',
+      '[Gate F5] Performance budget — LCP < 2.5s, CLS < 0.1, INP < 200ms; optimise fonts/images, lazy-load heavy 3D, eliminate layout jank.',
+      '[Gate F6] Visual & 360° review — render the real app, export frame-by-frame UI states to frames/ + frames.json, review responsive/360° views, mark and fix defects.',
+      '[Gate F7] Revalidation loop — re-run build, types, accessibility and responsive checks after every fix until all pass (max 3 passes).',
+      '[Gate F8] Post-deploy verification — load the built/deployed app in a browser, confirm zero console errors, working critical flows and matching version.',
+    ],
+  },
+  designer: {
+    skills: ['Design tokens', 'Nielsen heuristics', 'WCAG 2.2 AA', '360° visual QA'],
+    github: [
+      { repo: 'primer/primitives', why: 'Design token architecture (primitive → semantic → component) used at scale.' },
+      { repo: 'chromaui/chromatic', why: 'Visual regression and UI review workflow for component states.' },
+      { repo: 'storybookjs/storybook', why: 'Component-driven catalogue for documenting every UI state and edge case.' },
+    ],
+    pipeline: [
+      '[Gate D1] Discovery & references — audience, brand personality, constraints and reference patterns; frame the problem (Double Diamond: discover → define).',
+      '[Gate D2] Art direction & design system — colour, type scale, spacing (4/8px grid), radius, elevation, iconography, motion and accessibility tokens with do/don’t rules.',
+      '[Gate D3] Flows & low-fi structure — information architecture, user flows and wireframes for every key path plus empty/loading/error/success states.',
+      '[Gate D4] High-fidelity UI spec — mockups and specs with exact sizes, spacing, content, states and responsive rules.',
+      '[Gate D5] Heuristic & accessibility review — audit against Nielsen’s 10 heuristics and WCAG 2.2 AA contrast/focus/target rules; fix issues.',
+      '[Gate D6] Prototype & frame review — storyboard motion into frames/ + frames.json; review frame-by-frame and in 360°/responsive views; iterate hierarchy and timing.',
+      '[Gate D7] Handoff & revalidation — implementation-ready handoff (tokens, specs, assets, copy); compare against the live build and fix visual drift.',
+    ],
+  },
+  qa: {
+    skills: ['Playwright', 'Visual regression', 'Risk-based testing', 'Traceability matrix'],
+    github: [
+      { repo: 'microsoft/playwright', why: 'E2E automation with user-facing locators and web-first assertions.' },
+      { repo: 'dequelabs/axe-core', why: 'Automated accessibility regression checks.' },
+      { repo: 'grafana/k6', why: 'Load and API performance checks for release gates.' },
+    ],
+    pipeline: [
+      '[Gate Q1] Risk-based test strategy — critical journeys, risk areas and acceptance criteria; choose test-pyramid depth per risk.',
+      '[Gate Q2] Test plan & traceability — test cases mapped to every requirement with preconditions, steps and expected results.',
+      '[Gate Q3] Automated checks — automate unit/integration/E2E with user-facing locators and web-first assertions; deterministic green runs only.',
+      '[Gate Q4] Exploratory, negative & security — invalid input, permissions/IDOR, empty/large data, offline/error states and rate limits.',
+      '[Gate Q5] Visual & accessibility regression — phone/tablet/desktop overflow, clipping, overlap, contrast, focus and keyboard traps; attach measured evidence.',
+      '[Gate Q6] Defect report & retest — severity, reproduction steps and evidence for each bug; retest after fixes until closed or accepted.',
+      '[Gate Q7] Release & post-deploy gate — sign off only when P0/P1 bugs are closed, smoke tests pass and the deployed/running build is re-verified.',
+    ],
+  },
+  pm: {
+    skills: ['RICE prioritisation', 'Acceptance criteria', 'Traceability matrix', 'Risk register'],
+    github: [
+      { repo: 'github/spec-kit', why: 'Spec-driven delivery: spec → plan → tasks → verification.' },
+      { repo: 'anthropics/anthropic-cookbook', why: 'Patterns for evaluation-driven, verifiable AI-assisted delivery workflows.' },
+    ],
+    pipeline: [
+      '[Gate P1] Problem & outcomes — define the user problem, business goal, success metrics and non-goals; validate assumptions from the brief.',
+      '[Gate P2] Users & journeys — personas, jobs-to-be-done, journeys and pain points documented in docs/product/.',
+      '[Gate P3] PRD & scoped MVP — scope, RICE/MoSCoW prioritisation, constraints and explicitly deferred items.',
+      '[Gate P4] Stories & acceptance criteria — stories with testable Given/When/Then criteria and UX states for each.',
+      '[Gate P5] Risks & dependencies — risk register (impact × likelihood), dependencies and mitigation owners.',
+      '[Gate P6] Traceability — every requirement links to implementation and a QA test; no orphan requirement.',
+      '[Gate P7] Launch & impact review — confirm acceptance criteria against the real result, run a release-readiness check and record follow-ups.',
+    ],
+  },
+  devops: {
+    skills: ['Post-deploy verification', 'SLOs & golden signals', 'Rollback drills', 'DORA metrics'],
+    github: [
+      { repo: 'docker/awesome-compose', why: 'Reference multi-service container setups.' },
+      { repo: 'open-telemetry/opentelemetry-collector', why: 'Vendor-neutral metrics, logs and traces pipeline.' },
+      { repo: 'GoogleCloudPlatform/microservices-demo', why: 'SRE-style health checks, manifests and progressive delivery patterns.' },
+    ],
+    pipeline: [
+      '[Gate V1] Runtime & constraints — environments, runtime versions, ports, secrets and deployment topology.',
+      '[Gate V2] Reproducible build & IaC — Dockerfile/compose, env templates with no committed secrets, config/infra as code.',
+      '[Gate V3] CI quality gates — install, lint/typecheck, tests, build, dependency/secret scan and a versioned artifact.',
+      '[Gate V4] Progressive delivery & rollback — health checks, canary/blue-green or staged rollout, and a tested rollback path.',
+      '[Gate V5] Observability & SLOs — structured logs, metrics, traces and alerts for latency, traffic, errors and saturation.',
+      '[Gate V6] Security & resilience — least-privilege secrets, TLS/headers, backups and graceful restart/DR notes.',
+      '[Gate V7] Post-deploy verification — after deploy verify version, health endpoint, smoke journey, logs for new errors, latency/error-rate sanity and rollback readiness.',
+      '[Gate V8] Runbook & revalidation — document runbook, re-run pipeline/deploy checks after fixes and record lead time + change-failure result.',
+    ],
+  },
+  'business-po': {
+    skills: ['Lean canvas', 'KPI trees', 'Decision tables', 'Outcome validation'],
+    github: [
+      { repo: 'github/spec-kit', why: 'Turn business requirements into testable specs and tasks.' },
+      { repo: 'OWASP/CheatSheetSeries', why: 'Business rules for auth, privacy, input validation and abuse cases.' },
+    ],
+    pipeline: [
+      '[Gate N1] Market & customer discovery — target customer, alternatives, market context and value proposition.',
+      '[Gate N2] Personas & journeys — primary/secondary personas, goals and end-to-end journeys.',
+      '[Gate N3] Business model & feasibility — lean canvas: free/revenue model, costs, channels, partners, risks and constraints.',
+      '[Gate N4] Business rules — every rule, decision table and edge case in plain language for engineers and QA.',
+      '[Gate N5] KPI tree & metrics — North Star, input metrics, guardrails and measurement events.',
+      '[Gate N6] Prioritisation & acceptance — ranked opportunities with verifiable acceptance criteria and owners.',
+      '[Gate N7] Outcome validation — check the delivered result against rules and KPIs; log gaps and decide the next iteration.',
+    ],
+  },
+  whitehat: {
+    skills: ['OWASP ASVS / API Top 10', 'STRIDE threat modeling', 'Safe PoC', 'Regression retest'],
+    github: [
+      { repo: 'OWASP/ASVS', why: 'Application Security Verification Standard for testable security controls.' },
+      { repo: 'OWASP/API-Security', why: 'API Security Top 10 (BOLA, auth, rate limiting, SSRF) test checklist.' },
+      { repo: 'OWASP/wstg', why: 'Web Security Testing Guide for systematic dynamic tests.' },
+      { repo: 'semgrep/semgrep', why: 'Static pattern scanning for code security findings.' },
+    ],
+    pipeline: [
+      '[Gate H1] Scope & rules of engagement — authorized local scope only (workspace and local test systems), constraints and reporting channel.',
+      '[Gate H2] Threat model — trust boundaries, assets and STRIDE + OWASP Top 10 / API Top 10 threats.',
+      '[Gate H3] Static & dependency review — secrets, injection, unsafe deserialization, authz gaps, vulnerable dependencies and misconfiguration.',
+      '[Gate H4] Dynamic / API testing — authn/session/token handling, BOLA/IDOR, rate limits, input validation, XSS/CSRF/SSRF and error leakage.',
+      '[Gate H5] Safe proof-of-concept — minimal non-destructive PoC inside the local workspace; never exfiltrate data.',
+      '[Gate H6] Remediation & retest — severity + fix guidance, then retest fixes and verify the root cause is gone.',
+      '[Gate H7] Security sign-off — summarise Critical/High/Medium/Low risk, open items and residual risk.',
+    ],
+  },
+  'game-designer': {
+    skills: ['Mesh gate (glTF)', 'LOD & collision budgets', 'Rig & animation loops', '360° visual QA'],
+    github: [
+      { repo: 'KhronosGroup/glTF-Validator', why: 'Official glTF 2.0 validator used by the mesh gate (errors, warnings, unused objects).' },
+      { repo: 'KhronosGroup/gltf-asset-auditor', why: 'Audit game-ready glTF attributes: topology, UVs, textures, materials and budgets.' },
+      { repo: 'KhronosGroup/glTF-Sample-Assets', why: 'Reference PBR glTF assets and material best practices.' },
+      { repo: 'mrdoob/three.js', why: 'Runtime mesh inspection, animation mixers and 360° turntable preview.' },
+    ],
+    pipeline: [
+      '[Gate G1] Concept & GDD — pillars, core loop, mechanics, controls, progression, balance, camera, UI and fun hypothesis.',
+      '[Gate G2] Blockout & scale — greybox layout/levels at real scale with spawn points, collision proxies and performance budget.',
+      '[Gate G3] Mesh gate (validate every mesh) — valid glTF/GLB, applied transforms + real scale, clean topology (no degenerate/loose verts, non-manifold solids), consistent normals, UVs + PBR texture budget, triangle budget with LOD1 ≤ 60% / LOD2 ≤ 30% and simple collision proxy. Record triangles, bounds, UV/normal/weight checks and render a 360° turntable.',
+      '[Gate G4] Rig & skinning — consistent bone names, bind pose, ≤ 4 normalised weights per vertex, zero unweighted verts, tested joint bends without collapse.',
+      '[Gate G5] Animation loops — first/last pose match, correct fps/timing, no foot sliding or root drift, anticipation/follow-through.',
+      '[Gate G6] Engine import & performance — import into Unity/Unreal or the Nexus toolkit; verify materials, draw calls, texture memory, LOD switching and collision.',
+      '[Gate G7] Playtest & visual QA — readability, camera, difficulty and feedback; review 360° views + frame-accurate animatics; fix top issues.',
+      '[Gate G8] Revalidate & handoff — re-run mesh/animation/performance gates after every fix (max 3 passes) and deliver manifest + rebuild instructions.',
+    ],
+  },
+  composer: {
+    skills: ['EBU R128 loudness', 'Stems & adaptive music', 'Animatic sync', 'SFX & foley'],
+    github: [
+      { repo: 'spotify/pedalboard', why: 'Audio effects, mixing and mastering in Python for consistent loudness.' },
+      { repo: 'bbc/audiowaveform', why: 'Waveform and loudness-style visual audio analysis.' },
+      { repo: 'WebAudio/web-audio-api', why: 'W3C Web Audio API spec for interactive and adaptive audio playback.' },
+    ],
+    pipeline: [
+      '[Gate A1] Brief & references — tone, themes, motifs, instrumentation, tempo, emotional arc and references.',
+      '[Gate A2] Structure & cue map — map themes, cues and adaptive layers/stems to scenes or gameplay states.',
+      '[Gate A3] Composition & synthesis — compose original score/loops/lyrics; render playable WAV/MIDI when tools allow, otherwise exact lead sheets.',
+      '[Gate A4] Dialogue & SFX direction — dialogue with subtext, pronunciation and performance notes; SFX palette and timing.',
+      '[Gate A5] Mix & loudness — EBU R128 loudness (≈ -14 to -16 LUFS streaming, -23 LUFS broadcast), true peak ≤ -1 dBTP, no clipping, clean fades and loop seam at zero crossing.',
+      '[Gate A6] Storyboard, animatic & sync — frame-by-frame storyboards/animatics in frames/ + frames.json; verify audio/visual sync.',
+      '[Gate A7] Revalidation & delivery — re-render/re-check after every revision; verify no silence, frozen frames, clipping or loop jumps; ship stems + manifest.',
+    ],
+  },
+};
+
+for (const agent of AGENTS) {
+  const up = ROLE_UPGRADES[agent.id];
+  if (up) {
+    agent.skills = [...new Set([...(agent.skills || []), ...up.skills])];
+    const have = new Set((agent.github || []).map((g) => g.repo).filter(Boolean));
+    for (const g of up.github) if (!have.has(g.repo)) (agent.github ||= []).push(g);
+    if (up.pipeline) agent.pipeline = up.pipeline;
+  }
+  agent.gates = resolveGates(agent);
+}
 
 export const AGENT_MAP = Object.fromEntries(AGENTS.map((a) => [a.id, a]));
 

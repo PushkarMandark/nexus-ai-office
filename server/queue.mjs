@@ -65,8 +65,14 @@ export function pumpQueues(projects) {
     .flatMap((project) => teamOf(project).map((agent) => ({ project, agentId: agent.id, state: project.agents[agent.id] })))
     .filter(({ project, agentId, state }) => {
       const head = state?.queue?.[0];
-      // Steps of a quality check go ahead; everything else waits for the founder or for the end of the check.
-      return head && (head.params.gate || (!state.queueHeld && !gateActive(state))) && !getActiveRun(project.id, agentId);
+      const pendingApproval = state?.approval?.status === 'pending';
+      // Steps of a quality check and approval continuations go ahead; everything else waits for the
+      // founder, an approval answer or the end of a check.
+      return (
+        head &&
+        (head.params.gate || head.params.kind === 'approval' || (!state.queueHeld && !gateActive(state) && !pendingApproval)) &&
+        !getActiveRun(project.id, agentId)
+      );
     })
     .sort((a, b) => a.state.queue[0].ts.localeCompare(b.state.queue[0].ts));
   for (const { project, agentId, state } of next) {
@@ -89,7 +95,14 @@ export function pumpQueues(projects) {
 
 export function holdQueueAfter(project, run, message) {
   const state = project.agents[run.agentId];
-  if (run.goal || run.gate?.role === 'review' || message.status === 'done' || !state?.queue?.length) return;
+  if (!state) return;
+  if (state.approval?.status === 'pending' && run.kind !== 'approval' && state.queue?.length) {
+    state.queueHeld = 'Waiting for your approval.';
+    commit(project, run.agentId);
+    return;
+  }
+  if (run.goal || run.gate?.role === 'review' || message.status === 'done' || !state.queue?.length) return;
+  if (run.kind === 'approval') return;
   state.queueHeld = message.status === 'stopped' ? 'You stopped the last task.' : 'The last task failed.';
   commit(project, run.agentId);
 }

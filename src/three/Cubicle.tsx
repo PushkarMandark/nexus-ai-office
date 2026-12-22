@@ -5,9 +5,10 @@ import type { ActiveRun, AgentDef, AgentRuntime } from '../types';
 import { deskPosition } from './layout';
 import { Character } from './Character';
 import { Books, DeskPlant } from './Decor';
-import { DeskLabel, ThoughtCloud } from './Overlays';
+import { ApprovalCloud, DeskLabel, ThoughtCloud } from './Overlays';
 import { StaticBatch } from './StaticBatch';
 import {
+  makeGlowTexture,
   makeKeyboardTexture,
   makeMiniTerminalTexture,
   makePinboardTexture,
@@ -365,27 +366,47 @@ type CubicleProps = {
   awayLabel?: string | null;
   focusMode: boolean;
   showOverlays: boolean;
+  lightsOff?: boolean;
   portal: RefObject<HTMLElement | null>;
   onSelect: (agentId: string) => void;
+  onOpenApproval?: (agentId: string) => void;
 };
 
-function CubicleComponent({ agent, agentState, run, selected, fired = false, away = false, awayLabel = null, focusMode, showOverlays, portal, onSelect }: CubicleProps) {
+function CubicleComponent({
+  agent,
+  agentState,
+  run,
+  selected,
+  fired = false,
+  away = false,
+  awayLabel = null,
+  focusMode,
+  showOverlays,
+  lightsOff = false,
+  portal,
+  onSelect,
+  onOpenApproval,
+}: CubicleProps) {
   const pos = deskPosition(agent);
   const a = agent.appearance;
   const screenTex = useMemo(() => makeScreenTexture(agent.id, a.accent), [agent.id, a.accent]);
   const boardTex = useMemo(() => makePinboardTexture(a.accent), [a.accent]);
   const keyboardTex = useMemo(() => makeKeyboardTexture(), []);
   const contactTex = useMemo(() => makeSoftShadowTexture(), []);
+  const glowTex = useMemo(() => makeGlowTexture(), []);
 
-  const working = !fired && !away && (Boolean(run) || agentState.status === 'working');
+  const approval = agentState.approval?.status === 'pending' ? agentState.approval : null;
+  const working = !fired && !away && !approval && (Boolean(run) || agentState.status === 'working');
   const runThought = run?.thought ?? (agentState.status === 'working' ? agentState.lastThought : null);
   const statusLine = fired
     ? 'Let go — packing my desk…'
-    : away
-      ? `Away · ${awayLabel || 'on a break'}`
-      : working
-        ? runThought?.text || 'In focus — working…'
-        : agentState.lastMessage || 'Ready for a new brief.';
+    : approval
+      ? `Needs your approval · ${approval.title}`
+      : away
+        ? `Away · ${awayLabel || 'on a break'}`
+        : working
+          ? runThought?.text || 'In focus — working…'
+          : agentState.lastMessage || 'Ready for a new brief.';
   const waiting = agentState.queue?.length || 0;
   const select = () => onSelect(agent.id);
   const rugColor = useMemo(() => `#${new THREE.Color('#efe6d6').lerp(new THREE.Color(a.accent), 0.34).getHexString()}`, [a.accent]);
@@ -588,6 +609,17 @@ function CubicleComponent({ agent, agentState, run, selected, fired = false, awa
       <RoleProps agent={agent} />
       </StaticBatch>
 
+      {/* ---------- Lights off: only the monitors glow ---------- */}
+      {lightsOff && !fired && (
+        <group>
+          <pointLight position={[-0.52, 1.58, 0.26]} color={a.accent} intensity={5.4} distance={4.4} decay={2} />
+          <mesh position={[-0.52, 1.66, 0.95]}>
+            <planeGeometry args={[2.0, 1.45]} />
+            <meshBasicMaterial map={glowTex} color={a.accent} transparent opacity={0.5} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </mesh>
+        </group>
+      )}
+
       {/* ---------- The specialist ---------- */}
       <Character agent={agent} working={working} selected={selected} fired={fired} away={away} onSelect={select} />
 
@@ -601,6 +633,7 @@ function CubicleComponent({ agent, agentState, run, selected, fired = false, awa
             working={working}
             fired={fired}
             away={away}
+            approval={Boolean(approval)}
             statusLine={waiting ? `+${waiting} queued · ${statusLine}` : statusLine}
             portal={portal}
             onClick={select}
@@ -614,6 +647,15 @@ function CubicleComponent({ agent, agentState, run, selected, fired = false, awa
             onClick={select}
           />
         </>
+      )}
+      {approval && (
+        <ApprovalCloud
+          agent={agent}
+          approval={approval}
+          portal={portal}
+          onOpen={() => onOpenApproval?.(agent.id)}
+          onSelect={select}
+        />
       )}
     </group>
   );
@@ -636,6 +678,8 @@ export const Cubicle = memo(
     prev.awayLabel === next.awayLabel &&
     prev.focusMode === next.focusMode &&
     prev.showOverlays === next.showOverlays &&
+    prev.lightsOff === next.lightsOff &&
     prev.portal === next.portal &&
-    prev.onSelect === next.onSelect
+    prev.onSelect === next.onSelect &&
+    prev.onOpenApproval === next.onOpenApproval
 );

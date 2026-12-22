@@ -24,6 +24,7 @@ import {
   projectSummary,
   resetAgentSession,
   saveFeedbackScreenshot,
+  saveProject,
   teamOf,
   updateAgentConfig,
   updateOfficeCli,
@@ -35,12 +36,14 @@ import { dropQueue, holdQueueAfter, pumpQueues, removeQueued, resumeQueue, runOr
 import { ISSUE_TYPES } from '../shared/game-studio.js';
 import { saveReference } from './references.mjs';
 import { acceptAsIs, gateActive, holdForCheck, onGateMoved, pumpChecks, setLevel } from './quality.mjs';
+import { buildApprovalContinuation, clearApproval, findApproval, putSecret } from './approvals.mjs';
 import { cleanMarks, issueMessage } from './studio.mjs';
 import { checkReviewUrl, reviewTargets } from './review-check.mjs';
 import { forgetPerformance, performanceView, settleMonths, skipReview, submitFeedback } from './performance.mjs';
 import {
   clearRelaysForProject,
   emitPerformance,
+  emitToProject,
   getActiveRun,
   getActiveRunsForProject,
   getWorkingCount,
@@ -505,6 +508,48 @@ export async function startNexusServer({
 
   app.post('/api/projects/:id/references', async (req, res) => {
     res.status(201).json(await saveReference(getProject(req.params.id), req.query.name, req));
+  });
+
+  // Answer a pending approval from the secure terminal: approve/deny, optionally with a one-time secret
+  // (stored only in memory, passed to the continuation run as env NEXUS_APPROVAL_SECRET, never persisted).
+  app.post('/api/projects/:id/approvals/:approvalId/respond', (req, res) => {
+    const project = getProject(req.params.id);
+    const found = findApproval(project, req.params.approvalId);
+    if (!found) throw new HttpError(404, 'That approval request is no longer pending.');
+    const { agentId, state, approval } = found;
+    const agent = agentOf(project, agentId);
+    if (!agent) throw new HttpError(404, 'Unknown team member.');
+    const decision = req.body?.decision === 'deny' ? 'deny' : 'approve';
+    const needsSecret = approval.kind === 'password' || approval.kind === 'secret';
+    const rawSecret = typeof req.body?.secret === 'string' ? req.body.secret : '';
+    if (decision === 'approve' && needsSecret && !rawSecret.trim()) {
+      throw new HttpError(400, 'Enter the password / secret in the secure terminal first.');
+    }
+    const hasSecret = decision === 'approve' && Boolean(rawSecret);
+    const continuation = buildApprovalContinuation(approval, decision, hasSecret);
+
+    // A CLI process still waiting on a raw prompt is stopped; the continuation carries the answer/secret.
+    if (getActiveRun(project.id, agentId)) stopAgentRun(project.id, agentId);
+
+    clearApproval(state);
+    state.lastMessage = decision === 'deny' ? `Request denied — ${approval.title}` : 'Approved — continuing…';
+    if (hasSecret) putSecret(approval.id, rawSecret);
+    saveProject(project);
+    emitToProject(project.id, { type: 'approval:resolved', agentId, approvalId: approval.id, decision, agent: state });
+
+    const result = runOrQueue(
+      project,
+      agentId,
+      {
+        message: continuation.message,
+        display: continuation.display,
+        kind: 'approval',
+        approvalRef: approval.id,
+        extraUserMessage: continuation.extraUserMessage,
+      },
+      { first: true }
+    );
+    res.json({ ok: true, decision, approvalId: approval.id, result });
   });
 
   app.post('/api/projects/:id/agents/:agentId/accept', (req, res) => {

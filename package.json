@@ -16,6 +16,7 @@
     "test": "node --test test/*.test.mjs",
     "test:e2e": "npm run build && node scripts/e2e-sandbox.mjs",
     "test:idle": "node scripts/e2e-idle-breaks.mjs",
+    "test:super": "node scripts/e2e-super-office.mjs",
     "test:visual": "node scripts/e2e-visual-review.mjs",
     "test:fire": "node scripts/e2e-base-fire.mjs",
     "web": "node server/index.mjs"

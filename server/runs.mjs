@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { FRAME_GUIDE, PROVIDERS, SHARED_RULES } from '../shared/catalog.js';
+import { GATE_VERSION, gateProtocolText, parseApprovalBlock } from '../shared/gates.js';
+import { attachApproval, detectRawPrompt, takeSecret } from './approvals.mjs';
 import { getModelById } from './catalog-service.mjs';
 import { findCli, killProcessTree, providerStatus, spawnAgentCli } from './cli.mjs';
 import { performanceView, pipDirective, recordFinishedRun } from './performance.mjs';
@@ -158,6 +160,7 @@ function buildRoleBrief(project, agent) {
     `TEAM DIRECTORY (valid relay ids):\n${teamDirectory}`,
     `YOUR ROLE CHARTER:\n${agent.charter}`,
     `YOUR ELITE PIPELINE (quality gates — follow them in order, adapting depth to the task):\n${pipeline}`,
+    gateProtocolText(agent),
     `CURATED GITHUB SOURCES (world-class references — study and borrow proven patterns, adapt to this project, never copy blindly):\n${sources}\nYour local playbook copy: .nexus/playbooks/${agent.id}.md`,
   ].join('\n\n') + frameSection;
 }
@@ -967,6 +970,32 @@ function buildInvocation(model, effort, sessionId) {
   return { cli: 'claude', args };
 }
 
+/** Raw CLI prompts like "Password:" or "[y/N]" become a pending approval the founder answers securely. */
+function noteRawPrompt(run, text) {
+  if (run.approvalRawSeen || run.finished) return;
+  if (['gate', 'goal'].includes(run.kind)) return;
+  const found = detectRawPrompt(text);
+  if (!found) return;
+  run.approvalRawSeen = found;
+  let project;
+  try {
+    project = getProject(run.projectId);
+  } catch {
+    return;
+  }
+  const state = project.agents?.[run.agentId];
+  if (!state || state.approval?.status === 'pending') return;
+  const approval = attachApproval(project, run, found, 'cli-prompt');
+  if (!approval) return;
+  state.lastMessage = `Needs your approval — ${approval.title}`;
+  try {
+    saveProject(project);
+  } catch {
+    /* ignore persistence hiccup; the in-memory request still works */
+  }
+  emit(run.projectId, { type: 'approval:requested', agentId: run.agentId, approval, agent: state, live: true });
+}
+
 function launchRun(run, project, agent, prompt) {
   if (run.finished) return;
   let invocation;
@@ -978,6 +1007,10 @@ function launchRun(run, project, agent, prompt) {
     return;
   }
 
+  // One-time secret entered in the secure terminal: passed only through the child env, never stored.
+  const approvalSecret = run.secretRef ? takeSecret(run.secretRef) : null;
+  run.secretRef = null;
+
   let child;
   try {
     child = spawnAgentCli(invocation.cli, invocation.args, {
@@ -988,6 +1021,7 @@ function launchRun(run, project, agent, prompt) {
         FORCE_COLOR: '0',
         NEXUS_PROJECT_ID: project.id,
         NEXUS_AGENT_ID: run.agentId,
+        ...(approvalSecret ? { NEXUS_APPROVAL_SECRET: approvalSecret } : {}),
       },
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
@@ -1030,6 +1064,7 @@ function launchRun(run, project, agent, prompt) {
     if (!trimmed) return;
     if (!trimmed.startsWith('{')) {
       run.rawStdoutTail = `${run.rawStdoutTail}${trimmed}\n`.slice(-4000);
+      noteRawPrompt(run, trimmed);
       return;
     }
     let ev;
@@ -1037,6 +1072,7 @@ function launchRun(run, project, agent, prompt) {
       ev = JSON.parse(trimmed);
     } catch {
       run.rawStdoutTail = `${run.rawStdoutTail}${trimmed}\n`.slice(-4000);
+      noteRawPrompt(run, trimmed);
       return;
     }
     try {
@@ -1050,7 +1086,9 @@ function launchRun(run, project, agent, prompt) {
 
   child.stderr.on('data', (chunk) => {
     run.silentMs = 0;
-    run.stderrTail = `${run.stderrTail}${chunk.toString('utf8')}`.slice(-5000);
+    const text = chunk.toString('utf8');
+    run.stderrTail = `${run.stderrTail}${text}`.slice(-5000);
+    noteRawPrompt(run, text);
   });
 
   child.on('error', (err) => {
@@ -1143,6 +1181,17 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
   const rawContent = content;
   if (run.goal) content = content.replace(/\[\[nexus-goal\]\][\s\S]*?(\[\[\/nexus-goal\]\]|$)/g, '').trim() || 'Decided the next step.';
 
+  // Explicit approval request ([[nexus-approval]]): hidden from chat, shown as a bubble over the agent.
+  let approvalReq = null;
+  if (status === 'done' && !run.gate) {
+    const parsed = parseApprovalBlock(content);
+    if (parsed) {
+      approvalReq = parsed.approval;
+      content = parsed.clean || 'I need your approval in the secure terminal before I can continue.';
+    }
+  }
+  run.approvalRequest = approvalReq;
+
   // The verdict of a quality check is read by server/quality.mjs.
   run.rawContent = content;
   if (run.gate?.role === 'review') content = content.replace(/\[\[nexus-check\]\][\s\S]*?(\[\[\/nexus-check\]\]|$)/g, '').trim() || 'Finished the second look.';
@@ -1159,8 +1208,18 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
   // Persist the CLI session id for future token-lean resumes.
   if (run.sessionId && SESSION_RE.test(run.sessionId)) {
     agentState.sessions = agentState.sessions || {};
-    agentState.sessions[run.model.provider] = { id: run.sessionId, updatedAt: new Date().toISOString(), ...(run.studioKey ? { studio: run.studioKey } : {}) };
+    agentState.sessions[run.model.provider] = {
+      id: run.sessionId,
+      updatedAt: new Date().toISOString(),
+      ...(run.studioKey ? { studio: run.studioKey } : {}),
+      ...(run.gatesKey ? { gates: run.gatesKey } : {}),
+    };
   }
+
+  // Approval request: store on the agent state so the UI shows the secure-terminal bubble over them.
+  let freshApproval = null;
+  if (approvalReq) freshApproval = attachApproval(project, run, approvalReq, 'protocol');
+  const pendingApproval = agentState.approval?.status === 'pending' && agentState.approval.runId === run.runId ? agentState.approval : null;
 
   const now = Date.now();
   const message = {
@@ -1183,13 +1242,14 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
   agentState.status = status === 'error' ? 'error' : 'idle';
   agentState.lastRunStatus = status;
   agentState.lastRunAt = new Date(now).toISOString();
-  agentState.lastMessage =
-    status === 'done'
+  agentState.lastMessage = pendingApproval
+    ? `Needs your approval — ${pendingApproval.title}`
+    : status === 'done'
       ? previewText(content, 105) || 'Task complete — ready for the next brief.'
       : status === 'stopped'
         ? 'Stopped — ready when you are.'
         : 'Run hit a snag — open chat for details.';
-  const doneT = doneThought(status, content);
+  const doneT = pendingApproval ? { kind: 'note', text: `Needs your approval — ${pendingApproval.title}`, ts: now } : doneThought(status, content);
   agentState.lastThought = doneT;
   agentState.lastThoughtAt = doneT.ts;
 
@@ -1210,9 +1270,13 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
     agent: agentState,
     projectUpdatedAt: project.updatedAt,
   });
+  if (freshApproval) {
+    emit(run.projectId, { type: 'approval:requested', agentId: run.agentId, approval: freshApproval, agent: agentState });
+  }
 
   try {
-    if (!holdReport(project, run, message) && recordFinishedRun(project, run, message)) emitPerformance(project);
+    // A run waiting for the founder's approval is not a finished task yet: no report until the continuation ends.
+    if (!pendingApproval && !run.approvalRequest && !holdReport(project, run, message) && recordFinishedRun(project, run, message)) emitPerformance(project);
   } catch (err) {
     console.warn('[nexus] could not record the task report:', err.message);
   }
@@ -1232,11 +1296,14 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
 /* Public run API                                                      */
 /* ------------------------------------------------------------------ */
 
-export function startAgentRun(project, agentId, { runId = newId('run'), message, kind = 'task', from = null, relay = null, goal = null, gate = null, display = null, extraInstruction = null, extraUserMessage = null }) {
+export function startAgentRun(project, agentId, { runId = newId('run'), message, kind = 'task', from = null, relay = null, goal = null, gate = null, display = null, extraInstruction = null, extraUserMessage = null, approvalRef = null }) {
   const agent = agentOf(project, agentId);
   if (!agent) throw new HttpError(404, 'Unknown team member.');
   const agentState = project.agents[agentId];
   if (!agentState) throw new HttpError(404, 'Unknown team member.');
+  if (agentState.approval?.status === 'pending' && kind !== 'approval') {
+    throw new HttpError(409, `${agent.firstName} is waiting for your approval. Open the secure terminal on their desk bubble or deny the request first.`);
+  }
   const text = String(message ?? '').trim();
   if (!text) throw new HttpError(400, 'Write a task for your teammate first.');
   // Goal steps carry the results of a whole round and are bounded by the goal engine.
@@ -1278,6 +1345,9 @@ export function startAgentRun(project, agentId, { runId = newId('run'), message,
   // A running session was briefed earlier: tell it once when its video and 3D programs change.
   const studioKey = studioGuideKey(agent);
   if (existingSession && studioKey && agentState.sessions[model.provider].studio !== studioKey) prompt += `\n\n${studioGuide(agent)}`;
+  // Older sessions are upgraded once to the current gated pipeline protocol.
+  const gatesKey = String(GATE_VERSION);
+  if (existingSession && agentState.sessions[model.provider].gates !== gatesKey) prompt += `\n\n${gateProtocolText(agent)}`;
   const improvement = pipDirective(project, agentId);
   if (improvement) prompt += `\n\n# Performance improvement plan\n${improvement}`;
   if (extraInstruction) prompt += `\n\n# Team lead directive\n${extraInstruction}`;
@@ -1333,6 +1403,10 @@ export function startAgentRun(project, agentId, { runId = newId('run'), message,
     startedAt,
     sessionId: existingSession,
     studioKey,
+    gatesKey,
+    secretRef: approvalRef || null,
+    approvalRequest: null,
+    approvalRawSeen: null,
     resumed: Boolean(existingSession),
     prompt,
     child: null,

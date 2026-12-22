@@ -31,6 +31,7 @@ import { TaskReportModal } from './components/TaskReportModal';
 import { FrameStudio } from './components/FrameStudio';
 import { GameTeamModal } from './components/GameTeamModal';
 import { VisualReviewModal } from './components/VisualReviewModal';
+import { SecureTerminalModal } from './components/SecureTerminalModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { WelcomeOverlay } from './components/WelcomeOverlay';
 import { Toasts, type ToastItem, type ToastKind } from './components/Toast';
@@ -78,12 +79,27 @@ export default function App() {
   const [fireTargetId, setFireTargetId] = useState<string | null>(null);
   const [firing, setFiring] = useState(false);
   const [visualReview, setVisualReview] = useState<{ agentId: string; context: string } | null>(null);
+  const [approvalAgentId, setApprovalAgentId] = useState<string | null>(null);
   const [draftClearToken, setDraftClearToken] = useState(0);
   const ghostTimers = useRef<Map<string, number>>(new Map());
 
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1040);
   const [autoRotate, setAutoRotate] = useState(false);
   const [showOverlays, setShowOverlays] = useState(true);
+  const [lightsOff, setLightsOff] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('nexus:lights-off') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('nexus:lights-off', lightsOff ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [lightsOff]);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
@@ -250,6 +266,7 @@ export default function App() {
       setShowAddEmployee(false);
       setFireTargetId(null);
       setVisualReview(null);
+      setApprovalAgentId(null);
       clearGhosts();
       setDetailLoading(false);
       setDetailError('');
@@ -413,6 +430,27 @@ export default function App() {
           }
           return;
         }
+        if (ev.type === 'approval:requested') {
+          const { agentId, approval, agent } = ev;
+          setProject((prev) => {
+            if (!prev || prev.id !== pid) return prev;
+            const st = agent || prev.agents[agentId];
+            return st ? { ...prev, agents: { ...prev.agents, [agentId]: { ...prev.agents[agentId], ...st, approval } } } : prev;
+          });
+          const who = teamMapRef.current[agentId]?.firstName || 'An agent';
+          notify(`${who} needs your approval — ${approval?.title || 'open the secure terminal'}.`, 'info');
+          return;
+        }
+        if (ev.type === 'approval:resolved') {
+          const { agentId, agent } = ev;
+          setProject((prev) => {
+            if (!prev || prev.id !== pid) return prev;
+            const st = prev.agents[agentId];
+            if (!st) return prev;
+            return { ...prev, agents: { ...prev.agents, [agentId]: { ...st, ...(agent || {}), approval: null } } };
+          });
+          return;
+        }
         if (ev.type === 'queue') {
           const { agentId, queue, queueHeld } = ev;
           setProject((prev) => {
@@ -497,6 +535,7 @@ export default function App() {
     setShowTeamTask(false);
     setFireTargetId(null);
     setVisualReview(null);
+    setApprovalAgentId(null);
     clearGhosts();
     setProject(null);
     setChats({});
@@ -527,6 +566,7 @@ export default function App() {
       setShowAddEmployee(false);
       setFireTargetId(null);
       setVisualReview(null);
+      setApprovalAgentId(null);
       clearGhosts();
       setFrameCount(0);
       setFocus((prev) => ({ agentId: null, nonce: prev.nonce + 1 }));
@@ -565,6 +605,7 @@ export default function App() {
         setShowAddEmployee(false);
         setFireTargetId(null);
         setVisualReview(null);
+        setApprovalAgentId(null);
         clearGhosts();
         setSelectedAgentId(null);
         setAutoRotate(false);
@@ -773,6 +814,44 @@ export default function App() {
     setVisualReview({ agentId, context: contextText });
   }, []);
 
+  const handleOpenApproval = useCallback((agentId: string) => {
+    setApprovalAgentId(agentId);
+  }, []);
+
+  const handleRespondApproval = useCallback(
+    async (approvalId: string, decision: 'approve' | 'deny', secret?: string) => {
+      const pid = activeIdRef.current;
+      if (!pid) throw new Error('No active project.');
+      const res = await api.respondApproval(pid, approvalId, { decision, secret });
+      if (activeIdRef.current !== pid) return;
+      setApprovalAgentId(null);
+      if (res.result && 'run' in res.result && res.result.run && res.result.userMessage) {
+        applyRunStarted(pid, res.result.run, res.result.userMessage);
+        const who = teamMapRef.current[res.result.run.agentId]?.firstName || 'The agent';
+        notify(
+          decision === 'deny'
+            ? `${who} was denied and will use a safe alternative or report the blocker.`
+            : `${who} is continuing with your approval${secret ? ' — the secret was delivered privately.' : '.'}`,
+          'success'
+        );
+      } else {
+        notify(
+          decision === 'deny'
+            ? 'Request denied — the continuation will start when a desk lane is free.'
+            : 'Approval saved — the continuation is queued and starts when a desk lane is free.',
+          'info'
+        );
+      }
+    },
+    [applyRunStarted, notify]
+  );
+
+  useEffect(() => {
+    if (approvalAgentId && activeId && project?.id === activeId && !project.agents[approvalAgentId]?.approval) {
+      setApprovalAgentId(null);
+    }
+  }, [project, activeId, approvalAgentId]);
+
   const handleFireConfirm = useCallback(async () => {
     const pid = activeIdRef.current;
     const targetId = fireTargetId;
@@ -791,6 +870,7 @@ export default function App() {
       setProjects((prev) => prev.map((p) => (p.id === pid ? { ...p, updatedAt: res.summary.updatedAt } : p)));
       setFireTargetId(null);
       setVisualReview(null);
+      setApprovalAgentId(null);
       setSelectedAgentId(null);
       setAutoRotate(false);
       // Keep a temporary "ghost" at their desk so the office can show them packing up and crying
@@ -889,6 +969,9 @@ export default function App() {
 
   /* ----------------------------- render ---------------------------- */
   const selectedAgent = selectedAgentId ? teamMap[selectedAgentId] || null : null;
+  const approvalAgent = approvalAgentId ? teamMap[approvalAgentId] || null : null;
+  const approval = approvalAgent && activeProject ? activeProject.agents[approvalAgent.id]?.approval || null : null;
+  const pendingApprovalIds = team.filter((a) => activeProject?.agents[a.id]?.approval?.status === 'pending').map((a) => a.id);
   const workingCount = Object.keys(runs).length;
   const activeSummary = useMemo(() => projects.find((p) => p.id === activeId) || null, [projects, activeId]);
   const selectedAgentState = activeProject && selectedAgent ? activeProject.agents[selectedAgent.id] : null;
@@ -947,7 +1030,7 @@ export default function App() {
           />
         )}
 
-        <main className="stage">
+        <main className={`stage${lightsOff ? ' is-night' : ''}`}>
           <div className="stage__backdrop" aria-hidden="true" />
           <div className="stage__canvas">
             <OfficeScene
@@ -958,7 +1041,9 @@ export default function App() {
               focus={focus}
               showOverlays={showOverlays}
               autoRotate={autoRotate}
+              lightsOff={lightsOff}
               onSelectAgent={selectAgent}
+              onOpenApproval={handleOpenApproval}
             />
           </div>
 
@@ -971,10 +1056,16 @@ export default function App() {
             sidebarOpen={sidebarOpen}
             autoRotate={autoRotate}
             showOverlays={showOverlays}
+            lightsOff={lightsOff}
             onOpenSidebar={() => setSidebarOpen(true)}
             onOverview={goOverview}
             onToggleAutoRotate={() => setAutoRotate((v) => !v)}
             onToggleOverlays={() => setShowOverlays((v) => !v)}
+            onToggleLights={() => setLightsOff((v) => !v)}
+            approvalCount={pendingApprovalIds.length}
+            onOpenApproval={() => {
+              if (pendingApprovalIds[0]) setApprovalAgentId(pendingApprovalIds[0]);
+            }}
             onOpenFolder={() => void handleOpenFolder()}
             onCopyPath={handleCopyPath}
             onTeamTask={() => setShowTeamTask(true)}
@@ -1076,6 +1167,7 @@ export default function App() {
               onPip={Boolean(performance?.pips[selectedAgent.id])}
               onFire={(agentId) => setFireTargetId(agentId)}
               onVisualReview={handleVisualReview}
+              onOpenApproval={handleOpenApproval}
               clearDraftToken={draftClearToken}
               onNotify={notify}
             />
@@ -1118,6 +1210,16 @@ export default function App() {
 
       {activeProject && (
         <FrameStudio open={showFrames} startId={frameStartId} project={activeProject} team={team} busyIds={Object.keys(runs)} version={frameVersion} onHire={handleHireOne} onClose={() => setShowFrames(false)} onNotify={notify} />
+      )}
+
+      {activeProject && approvalAgent && approval && (
+        <SecureTerminalModal
+          open
+          agent={approvalAgent}
+          approval={approval}
+          onClose={() => setApprovalAgentId(null)}
+          onSubmit={(decision, secret) => handleRespondApproval(approval.id, decision, secret)}
+        />
       )}
 
       {activeProject && visualReview && teamMap[visualReview.agentId] && (

@@ -10,7 +10,7 @@ import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { Books, Plant } from './Decor';
 import { OFFICE } from './layout';
-import { makePosterTexture, makeRoundRugTexture } from './textures';
+import { makeKitchenTileTexture, makePosterTexture, makeRoundRugTexture, makeStickyLabelTexture } from './textures';
 
 const OAK = '#d6ad77';
 const DARK_OAK = '#a87646';
@@ -34,11 +34,15 @@ function Rod({ at, r, h, color, turn, rough = 0.4, metal = 0.5, r2 = r }: { at: 
     </mesh>
   );
 }
-function Glow({ at, r, color = '#ffe2b0', power = 2.2 }: { at: V3; r: number; color?: string; power?: number }) {
+function Glow({ at, r, color = '#ffe2b0', power = 2.2, off = false }: { at: V3; r: number; color?: string; power?: number; off?: boolean }) {
   return (
     <mesh position={at}>
       <sphereGeometry args={[r, 14, 10]} />
-      <meshStandardMaterial color="#fff6e6" emissive={color} emissiveIntensity={power} toneMapped={false} />
+      {off ? (
+        <meshStandardMaterial color="#1b2436" emissive="#0a1020" emissiveIntensity={0.15} roughness={0.5} />
+      ) : (
+        <meshStandardMaterial color="#fff6e6" emissive={color} emissiveIntensity={power} toneMapped={false} />
+      )}
     </mesh>
   );
 }
@@ -69,7 +73,7 @@ function ShellChair({ at, turn, color }: { at: V3; turn: number; color: string }
   );
 }
 
-function MeetingCorner() {
+function MeetingCorner({ off = false }: { off?: boolean }) {
   return (
     <group position={[-11.85, 0, -0.5]}>
       <RoundRug at={[0, 0.013, 0]} size={[2.75, 1.62]} a="#1f6f78" b="#f0e6d6" />
@@ -111,7 +115,7 @@ function MeetingCorner() {
           <sphereGeometry args={[0.34, 26, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
           <meshStandardMaterial color={INK} roughness={0.4} metalness={0.3} side={THREE.DoubleSide} />
         </mesh>
-        <Glow at={[2.5, 1.76, 0.85]} r={0.12} />
+        <Glow at={[2.5, 1.76, 0.85]} r={0.12} off={off} />
       </group>
     </group>
   );
@@ -306,7 +310,7 @@ function Hedge({ at, w, seed }: { at: V3; w: number; seed: number }) {
 }
 
 /** Warm bulbs strung between four posts over the break corner. */
-function FestoonLights() {
+function FestoonLights({ off = false }: { off?: boolean }) {
   const [l, r, back, front] = [OFFICE.breakXMin + 0.25, OFFICE.breakXMax - 0.25, OFFICE.floorFront + 0.35, OFFICE.breakFront - 0.3];
   const top = 3.35;
   const strings: Array<[V3, V3]> = [
@@ -337,7 +341,7 @@ function FestoonLights() {
           <mesh geometry={w.tube}>
             <meshStandardMaterial color={INK} roughness={0.8} />
           </mesh>
-          {w.bulbs.map((p, k) => <Glow key={k} at={[p.x, p.y - 0.07, p.z]} r={0.062} color="#ffcf86" power={1.9} />)}
+          {w.bulbs.map((p, k) => <Glow key={k} at={[p.x, p.y - 0.07, p.z]} r={0.062} color="#ffcf86" power={1.9} off={off} />)}
         </group>
       ))}
     </group>
@@ -345,26 +349,204 @@ function FestoonLights() {
 }
 
 /** Zones between and behind the desks; the same for every size of floor. */
-export function OfficeZones() {
+export function OfficeZones({ off = false }: { off?: boolean }) {
   return (
     <>
-      <MeetingCorner />
+      <MeetingCorner off={off} />
       <TableTennis />
       <BackWall />
     </>
   );
 }
 
+/**
+ * Open kitchen along the front-left strip: fridge, counter with sink, hob and red kettle,
+ * microwave, toaster, tiled backsplash, shelves with jars and a KITCHEN sign. Agents cook
+ * snacks at the counter in the "snack" idle activity (world spot x -8.2, z 8.2 + row shift).
+ */
+function Kitchen({ off = false }: { off?: boolean }) {
+  const tileTex = useMemo(() => {
+    const t = makeKitchenTileTexture();
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(3.6, 1.35);
+    t.needsUpdate = true;
+    return t;
+  }, []);
+  const signTex = useMemo(() => makeStickyLabelTexture('KITCHEN', '#fffbeb', '#b45309'), []);
+  const counterX0 = -2.05;
+  const counterX1 = 3.42;
+  const counterW = counterX1 - counterX0;
+  const counterCx = (counterX0 + counterX1) / 2;
+  const cabinetDoors = [counterX0 + 0.46, counterX0 + 1.38, counterX0 + 2.3, counterX0 + 3.22, counterX0 + 4.14, counterX0 + 4.95];
+  return (
+    <group position={[-8.2, 0, 7.56]}>
+      <RoundRug at={[0.25, 0.013, 0.62]} size={[1.45, 0.4]} a="#d9855d" b="#f4eadb" />
+      {/* Tiled backsplash + top shelf */}
+      <mesh position={[counterCx, 1.52, -0.33]}>
+        <planeGeometry args={[counterW + 0.1, 1.18]} />
+        <meshStandardMaterial map={tileTex} roughness={0.42} />
+      </mesh>
+      <Box at={[counterCx, 2.12, -0.24]} size={[counterW + 0.14, 0.06, 0.3]} color={OAK} />
+      {/* Base cabinets, toe kick, countertop */}
+      <Box at={[counterCx, 0.46, -0.02]} size={[counterW, 0.84, 0.54]} color="#f3ede2" rough={0.72} />
+      <Box at={[counterCx, 0.045, 0.02]} size={[counterW - 0.06, 0.09, 0.44]} color={INK} rough={0.7} />
+      <Box at={[counterCx, 0.905, 0.02]} size={[counterW + 0.08, 0.075, 0.64]} color={OAK} rough={0.42} />
+      {cabinetDoors.map((x, i) => (
+        <group key={x}>
+          <Box at={[x, 0.48, 0.256]} size={[0.84, 0.7, 0.024]} color={i % 2 ? '#ece4d6' : '#f8f3ea'} rough={0.62} />
+          <Rod at={[x + 0.28, 0.72, 0.285]} r={0.018} h={0.14} color={BRASS} metal={0.75} rough={0.28} />
+        </group>
+      ))}
+      {[counterX0 + 0.92, counterX0 + 2.76].map((x) => (
+        <group key={x}>
+          <Box at={[x, 0.77, 0.258]} size={[0.82, 0.155, 0.022]} color="#ece4d6" rough={0.62} />
+          <Rod at={[x, 0.77, 0.282]} r={0.016} h={0.18} color={BRASS} metal={0.75} rough={0.28} turn={[0, 0, Math.PI / 2]} />
+        </group>
+      ))}
+
+      {/* Fridge at the left end */}
+      <group position={[-2.96, 0, -0.02]}>
+        <RoundedBox args={[0.88, 2.02, 0.62]} radius={0.055} smoothness={3} position={[0, 1.02, 0]} castShadow receiveShadow>
+          <meshStandardMaterial color="#dfe5e8" roughness={0.3} metalness={0.55} />
+        </RoundedBox>
+        <RoundedBox args={[0.82, 0.86, 0.045]} radius={0.03} smoothness={2} position={[0, 1.5, 0.31]} castShadow>
+          <meshStandardMaterial color="#e8edf0" roughness={0.28} metalness={0.5} />
+        </RoundedBox>
+        <RoundedBox args={[0.82, 0.82, 0.045]} radius={0.03} smoothness={2} position={[0, 0.57, 0.31]} castShadow>
+          <meshStandardMaterial color="#e8edf0" roughness={0.28} metalness={0.5} />
+        </RoundedBox>
+        {[1.54, 0.62].map((y) => (
+          <Rod key={y} at={[0.34, y, 0.36]} r={0.024} h={0.46} color="#9aa6ae" metal={0.8} rough={0.25} />
+        ))}
+        {/* Magnets, shopping note and a child's drawing */}
+        <Box at={[-0.22, 1.64, 0.338]} size={[0.18, 0.015, 0.14]} color="#fbf7ee" turn={[0, 0, 0.08]} />
+        <Box at={[-0.23, 1.62, 0.34]} size={[0.1, 0.012, 0.012]} color="#c2410c" turn={[0, 0, 0.08]} />
+        <Box at={[-0.22, 1.58, 0.34]} size={[0.09, 0.012, 0.012]} color="#1d4ed8" turn={[0, 0, 0.08]} />
+        <Box at={[0.1, 1.78, 0.338]} size={[0.07, 0.07, 0.02]} color="#f472b6" />
+        <Box at={[-0.08, 1.9, 0.338]} size={[0.06, 0.06, 0.02]} color="#fbbf24" />
+        <Box at={[0.18, 1.86, 0.338]} size={[0.065, 0.065, 0.02]} color="#34d399" />
+        <Box at={[-0.36, 1.88, 0.338]} size={[0.055, 0.055, 0.02]} color="#38bdf8" />
+        <Box at={[0.12, 0.92, 0.338]} size={[0.22, 0.3, 0.015]} color="#fffdf7" turn={[0, 0, -0.06]} />
+        <Box at={[0.12, 0.98, 0.348]} size={[0.16, 0.04, 0.01]} color="#ef4444" turn={[0, 0, -0.06]} />
+        <Box at={[0.12, 0.88, 0.348]} size={[0.16, 0.04, 0.01]} color="#0ea5e9" turn={[0, 0, -0.06]} />
+        <Box at={[-0.28, 0.88, 0.338]} size={[0.06, 0.06, 0.02]} color="#f59e0b" />
+        {/* Fridge top basket + cereal box */}
+        <Box at={[0.12, 2.09, 0]} size={[0.44, 0.16, 0.38]} color="#d9855d" rough={0.8} />
+        <Box at={[-0.2, 2.16, 0.02]} size={[0.16, 0.26, 0.08]} color="#facc15" turn={[0, 0, 0.1]} />
+      </group>
+
+      {/* Sink + brass faucet */}
+      <group position={[-1.12, 0.945, 0.02]}>
+        <Box at={[0, 0.005, 0.02]} size={[0.7, 0.02, 0.38]} color="#b9c4ca" rough={0.28} metal={0.65} />
+        <Box at={[0, 0.012, 0.02]} size={[0.58, 0.012, 0.27]} color="#7f8d96" rough={0.35} metal={0.55} />
+        <Rod at={[0, 0.16, -0.2]} r={0.022} h={0.32} color={BRASS} metal={0.8} rough={0.22} />
+        <mesh position={[0, 0.33, -0.08]} rotation={[0, Math.PI / 2, 0]} castShadow>
+          <torusGeometry args={[0.125, 0.022, 8, 18, Math.PI]} />
+          <meshStandardMaterial color={BRASS} roughness={0.22} metalness={0.8} />
+        </mesh>
+        <Rod at={[0, 0.27, 0.045]} r={0.018} h={0.1} color={BRASS} metal={0.8} rough={0.22} />
+        <Rod at={[0.14, 0.07, -0.21]} r={0.035} h={0.14} color="#84cc16" metal={0} />
+        <Rod at={[-0.16, 0.11, -0.22]} r={0.035} r2={0.045} h={0.22} color="#f8fafc" metal={0} rough={0.4} />
+      </group>
+
+      {/* Hob, red kettle and a cutting board */}
+      <group position={[0.34, 0.945, 0.02]}>
+        <Box at={[0, 0.002, 0.01]} size={[0.86, 0.012, 0.44]} color="#111827" rough={0.22} metal={0.35} />
+        {[[-0.22, -0.1, 0.09], [0.2, -0.1, 0.07], [-0.22, 0.11, 0.07], [0.2, 0.11, 0.09]].map(([x, z, r], i) => (
+          <mesh key={i} position={[x, 0.012, z]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[r - 0.02, r, 22]} />
+            <meshStandardMaterial color="#64748b" roughness={0.3} metalness={0.5} />
+          </mesh>
+        ))}
+        <group position={[-0.2, 0.02, -0.1]}>
+          <Rod at={[0, 0.12, 0]} r={0.1} r2={0.12} h={0.2} color="#dc2626" rough={0.3} metal={0.2} />
+          <mesh position={[0, 0.24, 0]}><sphereGeometry args={[0.095, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial color="#dc2626" roughness={0.3} metalness={0.2} /></mesh>
+          <Box at={[0, 0.33, 0]} size={[0.16, 0.035, 0.04]} color={INK} rough={0.5} />
+          <Rod at={[0.13, 0.19, 0.03]} r={0.025} r2={0.035} h={0.16} color="#b91c1c" turn={[0, 0, -0.8]} metal={0.2} />
+          <mesh position={[0, 0.37, 0]}><sphereGeometry args={[0.02, 8, 6]} /><meshStandardMaterial color="#f1f5f9" roughness={0.4} /></mesh>
+        </group>
+      </group>
+      <group position={[1.38, 0.955, 0.06]} rotation={[0, 0.25, 0]}>
+        <Box at={[0, 0.015, 0]} size={[0.46, 0.03, 0.3]} color={DARK_OAK} rough={0.55} />
+        <Box at={[-0.12, 0.065, 0.02]} size={[0.18, 0.07, 0.14]} color="#e8c07d" rough={0.72} />
+        <Box at={[-0.12, 0.105, 0.02]} size={[0.14, 0.02, 0.1]} color="#b45309" rough={0.7} />
+        <mesh position={[0.12, 0.075, -0.02]}><sphereGeometry args={[0.055, 12, 8]} /><meshStandardMaterial color="#ef4444" roughness={0.55} /></mesh>
+        <mesh position={[0.13, 0.11, -0.02]}><sphereGeometry args={[0.018, 8, 6]} /><meshStandardMaterial color="#16a34a" roughness={0.7} /></mesh>
+      </group>
+
+      {/* Microwave + toaster + utensil crock */}
+      <group position={[2.3, 1.11, -0.04]}>
+        <RoundedBox args={[0.86, 0.44, 0.46]} radius={0.04} smoothness={2} castShadow>
+          <meshStandardMaterial color="#2f3a42" roughness={0.4} metalness={0.35} />
+        </RoundedBox>
+        <Box at={[-0.08, 0, 0.236]} size={[0.56, 0.3, 0.015]} color="#0b1217" rough={0.2} metal={0.3} />
+        <Box at={[-0.08, 0.01, 0.246]} size={[0.5, 0.24, 0.008]} color="#11262e" rough={0.2} />
+        <Box at={[0.33, 0.03, 0.24]} size={[0.045, 0.32, 0.03]} color="#9aa6ae" rough={0.3} metal={0.7} />
+        <Rod at={[0.3, 0.14, 0.238]} r={0.025} h={0.035} color="#e2e8f0" rough={0.3} metal={0.4} turn={[Math.PI / 2, 0, 0]} />
+        <Box at={[0.33, -0.05, 0.244]} size={[0.08, 0.06, 0.01]} color="#5eead4" rough={0.3} />
+      </group>
+      <group position={[1.66, 0.955, 0.06]}>
+        <RoundedBox args={[0.3, 0.22, 0.2]} radius={0.04} smoothness={2} position={[0, 0.11, 0]} castShadow>
+          <meshStandardMaterial color="#cbd5e1" roughness={0.3} metalness={0.65} />
+        </RoundedBox>
+        <Box at={[-0.05, 0.2, 0]} size={[0.09, 0.025, 0.15]} color="#7a5539" rough={0.7} />
+        <Box at={[0.07, 0.2, 0]} size={[0.09, 0.025, 0.15]} color="#7a5539" rough={0.7} />
+      </group>
+      <group position={[0.96, 0.95, 0.02]}>
+        <Rod at={[0, 0.14, 0]} r={0.085} r2={0.07} h={0.28} color="#f1e4cf" rough={0.6} metal={0} />
+        <Rod at={[-0.04, 0.38, 0]} r={0.016} h={0.28} color={DARK_OAK} turn={[0, 0, 0.14]} metal={0} />
+        <Rod at={[0.03, 0.36, 0.02]} r={0.014} h={0.26} color="#9aa6ae" turn={[0.1, 0, -0.12]} metal={0.6} />
+        <Rod at={[0, 0.35, -0.03]} r={0.015} h={0.25} color={DARK_OAK} turn={[-0.12, 0, 0]} metal={0} />
+      </group>
+
+      {/* Shelf with jars, bowls and a herb pot */}
+      <group position={[2.05, 1.7, -0.16]}>
+        <Box at={[0, 0, 0]} size={[2.35, 0.055, 0.26]} color={OAK} rough={0.5} />
+        {[-0.95, -0.4, 0.15, 0.68, 0.95].map((x, i) => (
+          <group key={x} position={[x, 0.16, 0]}>
+            <Rod at={[0, 0, 0]} r={0.07} r2={0.065} h={0.22 + (i % 2) * 0.04} color={['#f8f5ee', '#e9a15b', '#bfd8c8', '#f5d6a0', '#d8b4fe'][i]} rough={0.5} metal={0} />
+            <Box at={[0, 0.115 + (i % 2) * 0.02, 0]} size={[0.14, 0.04, 0.14]} color={DARK_OAK} rough={0.6} />
+          </group>
+        ))}
+        <Rod at={[-0.68, 0.08, 0.02]} r={0.085} h={0.07} color="#fbf7ef" rough={0.4} metal={0} />
+        <Rod at={[-0.68, 0.14, 0.02]} r={0.085} h={0.05} color="#e2b04a" rough={0.4} metal={0} />
+        <Plant position={[0.42, 0.03, 0.02]} scale={0.42} variant="compact" potColor="#d89b76" seed={41} />
+      </group>
+
+      {/* Utensil rail, towel and KITCHEN sign */}
+      <Box at={[-1.05, 1.38, -0.3]} size={[1.35, 0.035, 0.035]} color={BRASS} rough={0.3} metal={0.8} />
+      {[-1.55, -1.2, -0.85, -0.55].map((x, i) => (
+        <group key={x} position={[x, 1.28, -0.24]}>
+          <Rod at={[0, 0.06, 0]} r={0.016} h={0.22} color="#aab3ba" rough={0.35} metal={0.6} />
+          {i % 2 === 0 ? <Box at={[0, -0.08, 0.02]} size={[0.09, 0.14, 0.025]} color="#d7dde2" rough={0.35} metal={0.6} /> : <Rod at={[0, -0.07, 0]} r={0.07} h={0.03} color="#d7dde2" rough={0.35} metal={0.6} turn={[Math.PI / 2, 0, 0]} />}
+        </group>
+      ))}
+      <Box at={[0.95, 0.68, 0.275]} size={[0.26, 0.42, 0.03]} color="#2b7d80" rough={0.9} />
+      <Box at={[0.95, 0.88, 0.29]} size={[0.3, 0.05, 0.04]} color="#f1f5f9" rough={0.5} metal={0.2} />
+      <mesh position={[2.08, 1.74, -0.31]}>
+        <planeGeometry args={[0.86, 0.3]} />
+        <meshBasicMaterial map={signTex} toneMapped={false} />
+      </mesh>
+      {/* Two small brass wall lights over the backsplash */}
+      {[0.95, -1.05].map((x) => (
+        <group key={x} position={[x, 2.06, -0.28]}>
+          <Rod at={[0, 0, 0.06]} r={0.022} h={0.14} color={BRASS} metal={0.8} rough={0.25} turn={[Math.PI / 2, 0, 0]} />
+          <mesh position={[0, 0.06, 0.16]}><coneGeometry args={[0.11, 0.12, 16, 1, true]} /><meshStandardMaterial color={BRASS} roughness={0.32} metalness={0.7} side={THREE.DoubleSide} /></mesh>
+          <Glow at={[0, 0.015, 0.16]} r={0.05} color="#ffd9a0" power={1.5} off={off} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
 /** Zones along the front edge. They are modelled for the ten-desk floor; the caller moves them forward for bigger ones. */
-export function FrontZones() {
+export function FrontZones({ off = false }: { off?: boolean }) {
   return (
     <>
+      <Kitchen off={off} />
       <ReadingNook />
       <BarStool at={[-14.3, 0, 8.22]} />
       <BarStool at={[-13.1, 0, 8.22]} />
-      <Hedge at={[-10.6, 0, 8.18]} w={2.6} seed={2} />
-      <Hedge at={[-6.4, 0, 8.18]} w={3.4} seed={3} />
-      <Hedge at={[6.4, 0, 8.18]} w={3.4} seed={4} />
     </>
   );
 }

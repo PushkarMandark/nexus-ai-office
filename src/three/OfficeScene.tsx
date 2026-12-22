@@ -5,9 +5,9 @@ import * as THREE from 'three';
 import { AGENTS } from '../agents';
 import type { ActiveRun, AgentDef, AgentRuntime, Project } from '../types';
 import {
-  BREAK_SPOTS,
   OFFICE,
   OVERVIEW_CAMERA,
+  breakSpotsFor,
   buildBreakPath,
   deskPosition,
   extraRowsForAgents,
@@ -20,6 +20,7 @@ import { FramePacer } from './FramePacer';
 import { OfficeRoom } from './OfficeRoom';
 import { Cubicle } from './Cubicle';
 import { BreakCorner, BreakWalker, type BreakState } from './BreakCorner';
+import { GameLounge } from './GameLounge';
 
 export interface FocusRequest {
   agentId: string | null;
@@ -34,7 +35,9 @@ type OfficeSceneProps = {
   focus: FocusRequest;
   showOverlays: boolean;
   autoRotate: boolean;
+  lightsOff: boolean;
   onSelectAgent: (agentId: string) => void;
+  onOpenApproval: (agentId: string) => void;
 };
 
 function overviewGoalForRows(extraRows: number) {
@@ -146,8 +149,8 @@ const BREAK_STAY_RAND = 11000;
 
 type BreakOptions = { stayMs?: number; speed?: number };
 
-function makeBreakItem(agent: AgentDef, spot: BreakSpot, now: number, key: number, opts?: BreakOptions): BreakState {
-  const path = buildBreakPath(agent, spot);
+function makeBreakItem(agent: AgentDef, spot: BreakSpot, now: number, key: number, opts?: BreakOptions, extraRows = 0): BreakState {
+  const path = buildBreakPath(agent, spot, extraRows);
   const backPath = makePath2D([...path.points].reverse() as Array<[number, number]>);
   const speed = opts?.speed && opts.speed > 0 ? opts.speed : BREAK_WALK_SPEED;
   const minWalk = opts?.speed ? 500 : 2200;
@@ -174,7 +177,39 @@ const EMPTY_AGENT_STATE = Object.fromEntries(
   ])
 ) as Record<string, AgentRuntime>;
 
-export function Lights() {
+export function Lights({ lightsOff = false }: { lightsOff?: boolean }) {
+  if (lightsOff) {
+    // Lights off: no office lighting. Everything is dark except a faint blue moonlight and the
+    // glowing monitors / game screens (local point lights attached to each monitor in Cubicle).
+    return (
+      <>
+        <Environment frames={1} resolution={64} environmentIntensity={0.045}>
+          <color attach="background" args={['#070b16']} />
+          <Lightformer position={[0, 9, 2]} rotation-x={Math.PI / 2} scale={[16, 10, 1]} intensity={0.35} color="#31498f" />
+          <Lightformer position={[-9, 3, -4]} rotation-y={Math.PI / 2} scale={[10, 5, 1]} intensity={0.28} color="#263b72" />
+        </Environment>
+        <ambientLight intensity={0.045} color="#9db2ff" />
+        <hemisphereLight args={['#22366c', '#04060b', 0.14]} />
+        <directionalLight
+          position={[15, 25, 15]}
+          intensity={0.2}
+          color="#7f9cff"
+          castShadow
+          shadow-mapSize-width={2048}
+          shadow-mapSize-height={2048}
+          shadow-camera-left={-22}
+          shadow-camera-right={22}
+          shadow-camera-top={23}
+          shadow-camera-bottom={20}
+          shadow-camera-near={1}
+          shadow-camera-far={85}
+          shadow-bias={-0.00035}
+          shadow-normalBias={0.04}
+        />
+        <directionalLight position={[-16, 12, 8]} intensity={0.04} color="#4b62c4" />
+      </>
+    );
+  }
   return (
     <>
       {/* Soft studio reflections, rendered once from these panels (no image to download) */}
@@ -209,6 +244,46 @@ export function Lights() {
   );
 }
 
+/** Animated ping-pong ball: rallies between two players or bounces for solo practice. */
+function TableTennisFx({ items }: { items: BreakState[] }) {
+  const ballRef = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    const ball = ballRef.current;
+    if (!ball) return;
+    const now = Date.now();
+    const t = state.clock.elapsedTime;
+    const doing = items.filter((b) => {
+      const e = now - b.startAt;
+      return b.spot.kind === 'tt' && e >= b.walkMs && e < b.walkMs + b.stayMs;
+    });
+    if (!doing.length) {
+      ball.visible = false;
+      return;
+    }
+    ball.visible = true;
+    const west = doing.some((b) => b.spot.id === 'tt-west');
+    const east = doing.some((b) => b.spot.id === 'tt-east');
+    const cx = 11.95;
+    const cz = -0.45;
+    if (west && east) {
+      const phase = (t / 0.95) % 2;
+      const leg = phase < 1 ? phase : 2 - phase;
+      const dir = phase < 1 ? 1 : -1;
+      ball.position.set(cx + (leg * 2 - 1) * 1.75, 1.02 + Math.sin(leg * Math.PI) * 0.5, cz + Math.sin(leg * Math.PI * 2) * 0.2 * dir);
+    } else {
+      const side = west ? -1 : 1;
+      const p = (t * 1.1) % 1;
+      ball.position.set(cx + side * (1.2 - p * 0.55), 1.0 + Math.abs(Math.sin(p * Math.PI)) * 0.42, cz + Math.sin(p * Math.PI * 2) * 0.26);
+    }
+  });
+  return (
+    <mesh ref={ballRef} visible={false} castShadow>
+      <sphereGeometry args={[0.075, 12, 10]} />
+      <meshStandardMaterial color="#ffb547" emissive="#ff9f1c" emissiveIntensity={0.9} roughness={0.45} />
+    </mesh>
+  );
+}
+
 export function OfficeScene({
   project,
   ghosts = [],
@@ -217,7 +292,9 @@ export function OfficeScene({
   focus,
   showOverlays,
   autoRotate,
+  lightsOff,
   onSelectAgent,
+  onOpenApproval,
 }: OfficeSceneProps) {
   const ghostList = ghosts || [];
   const baseStates = project?.agents || EMPTY_AGENT_STATE;
@@ -242,8 +319,8 @@ export function OfficeScene({
 
   /* ---------- Idle breaks: water, tea from the vending machine, lunch, nap ---------- */
   const projectId = project?.id ?? null;
-  const liveRef = useRef({ projectId, team, states, runs, ghostIds });
-  liveRef.current = { projectId, team, states, runs, ghostIds };
+  const liveRef = useRef({ projectId, team, states, runs, ghostIds, extraRows });
+  liveRef.current = { projectId, team, states, runs, ghostIds, extraRows };
   const breaksRef = useRef<Record<string, BreakState>>({});
   const [breaks, setBreaks] = useState<Record<string, BreakState>>({});
   const nextBreakAtRef = useRef<Record<string, number>>({});
@@ -257,7 +334,7 @@ export function OfficeScene({
 
   const agentBusy = useCallback((id: string) => {
     const l = liveRef.current;
-    return Boolean(l.runs[id] || l.states[id]?.status === 'working' || l.ghostIds.has(id));
+    return Boolean(l.runs[id] || l.states[id]?.status === 'working' || l.ghostIds.has(id) || l.states[id]?.approval?.status === 'pending');
   }, []);
 
   const startBreakFor = useCallback(
@@ -269,10 +346,10 @@ export function OfficeScene({
       const current = breaksRef.current;
       if (current[agentId]) return false;
       const occupied = new Set(Object.values(current).map((b) => b.spot.id));
-      const options = BREAK_SPOTS.filter((s) => !occupied.has(s.id) && (!kind || s.kind === kind));
+      const options = breakSpotsFor(l.extraRows).filter((s) => !occupied.has(s.id) && (!kind || s.kind === kind));
       if (!options.length) return false;
       const spot = options[Math.floor(Math.random() * options.length)];
-      commitBreaks({ ...current, [agentId]: makeBreakItem(agent, spot, Date.now(), breakSeqRef.current++, opts) });
+      commitBreaks({ ...current, [agentId]: makeBreakItem(agent, spot, Date.now(), breakSeqRef.current++, opts, l.extraRows) });
       return true;
     },
     [agentBusy, commitBreaks]
@@ -305,7 +382,7 @@ export function OfficeScene({
     const next = { ...current };
     for (const id of Object.keys(next)) {
       const agent = teamMap[id];
-      if (!agent || ghostIds.has(id) || runs[id] || states[id]?.status === 'working') {
+      if (!agent || ghostIds.has(id) || runs[id] || states[id]?.status === 'working' || states[id]?.approval?.status === 'pending') {
         delete next[id];
         changed = true;
       }
@@ -338,8 +415,10 @@ export function OfficeScene({
       for (const id of Object.keys(nextBreakAtRef.current)) {
         if (!activeIds.has(id)) delete nextBreakAtRef.current[id];
       }
+      const spots = breakSpotsFor(l.extraRows);
       l.team.forEach((agent, index) => {
-        if (next[agent.id] || l.ghostIds.has(agent.id) || l.runs[agent.id] || l.states[agent.id]?.status === 'working') return;
+        const st = l.states[agent.id];
+        if (next[agent.id] || l.ghostIds.has(agent.id) || l.runs[agent.id] || st?.status === 'working' || st?.approval?.status === 'pending') return;
         const due = nextBreakAtRef.current[agent.id];
         if (due == null) {
           // Stagger the first breaks so the office comes alive gradually.
@@ -348,11 +427,11 @@ export function OfficeScene({
         }
         if (now < due) return;
         const occupied = new Set(Object.values(next).map((b) => b.spot.id));
-        const options = BREAK_SPOTS.filter((s) => !occupied.has(s.id));
+        const options = spots.filter((s) => !occupied.has(s.id));
         if (!options.length) return;
         const spot = options[Math.floor(Math.random() * options.length)];
         if (next === breaksRef.current) next = { ...next };
-        next[agent.id] = makeBreakItem(agent, spot, now, breakSeqRef.current++);
+        next[agent.id] = makeBreakItem(agent, spot, now, breakSeqRef.current++, undefined, l.extraRows);
         changed = true;
       });
       if (changed) commitBreaks(next);
@@ -395,7 +474,7 @@ export function OfficeScene({
   }, [agentBusy, startBreakFor]);
 
   return (
-    <div className={`office-scene${extraRows > 0 ? ' has-extras' : ''}${extraRows > 1 ? ' has-many-rows' : ''}`}>
+    <div className={`office-scene${extraRows > 0 ? ' has-extras' : ''}${extraRows > 1 ? ' has-many-rows' : ''}${lightsOff ? ' is-night' : ''}`}>
       <Canvas
         shadows
         frameloop="demand"
@@ -409,10 +488,11 @@ export function OfficeScene({
         aria-label="3D Nexus office with ten AI specialists at their desks"
       >
         <Suspense fallback={null}>
-          <FramePacer active={autoRotate} />
-          <Lights />
-          <OfficeRoom extraRows={extraRows} />
+          <FramePacer active={autoRotate || lightsOff} />
+          <Lights lightsOff={lightsOff} />
+          <OfficeRoom extraRows={extraRows} lightsOff={lightsOff} />
           <BreakCorner />
+          <GameLounge lightsOff={lightsOff} extraRows={extraRows} />
           {team.map((agent) => {
             const st: AgentRuntime =
               states[agent.id] ||
@@ -439,11 +519,14 @@ export function OfficeScene({
                 awayLabel={breaks[agent.id]?.spot.awayText || null}
                 focusMode={focusMode}
                 showOverlays={showOverlays}
+                lightsOff={lightsOff}
                 portal={portalRef}
                 onSelect={onSelectAgent}
+                onOpenApproval={onOpenApproval}
               />
             );
           })}
+          <TableTennisFx items={Object.values(breaks).filter((b) => b.spot.kind === 'tt')} />
           {Object.values(breaks).map((item) => (
             <BreakWalker
               key={`${item.agent.id}-${item.key}`}

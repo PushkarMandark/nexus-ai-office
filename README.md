@@ -21,7 +21,11 @@ Nexus turns your computer into a tiny AI company headquarters:
 - **10 built-in specialists** in dedicated cubicles: Backend, Frontend, Designer, QA Automation, Product Manager, DevOps, Business PO, White Hat Hacker, Game Designer and Music & Dialogue Director.
 - **Every cubicle has a text box** with the employee's name, role, current status / latest update — click it (or the character / desk) to open their chat and fly the camera to their seat.
 - **Polygon characters who actually work**: they type on their keyboards while a run is active, with monitors centered right in front of them. A **thought cloud** above their head updates after every step — *"Writing src/App.tsx…"*, *"Tests passed ✓ — moving on"*, *"Done ✓"* — mapped from real CLI output with **zero extra model tokens**.
-- **Idle agents take real breaks**: when an agent is idle they get up from their desk and walk to the center-front **break corner** — sip cold water at the water cooler, grab tea from the vending machine, eat lunch at the table, or take a power nap on the beanbag — then walk back. Their desk box shows `Away · …`. Breaks are pure front-end animation (**zero model tokens**) and cancel the instant work arrives.
+- **Idle agents take real breaks**: when an agent is idle they get up from their desk and walk to the center-front **break corner** — sip cold water at the water cooler, grab tea from the vending machine, eat lunch at the table, or take a power nap on the beanbag — then walk back. Free agents also **cook a snack in the kitchen**, **play two-player table tennis** with a live rallying ball, or **play video games** (a glowing TV platformer and a neon NEXUS ARCADE cabinet). Their desk box shows `Away · …`. Breaks are pure front-end animation (**zero model tokens**) and cancel the instant work arrives.
+- **Lights-off night mode** — toggle **Lights off** in the view pill: the office goes dark under a moonlit night skyline, lamps and festoon bulbs switch off, and only the **monitors** (plus the game screens) glow — each casting its specialist's accent light across their desk and character.
+- **65 hiring templates & Gated Pipeline v4** — 10 core-team JDs, 31 specialist roles and 24 game/3D studio roles. Every specialist now works through **7–8 mandatory gates** with required proof and a **revalidation loop** (fix the root cause, re-run failed and adjacent gates, up to 3 passes), a **post-deploy verification** gate for anything runnable, and a **mesh gate** for 3D work (glTF/GLB/OBJ/STL validity, scale, normals, UVs, degenerate faces, triangle budget, LOD/collision siblings, rig weights, loop seams, 360° turntable) that Nexus measures itself and sends back to the maker when it fails.
+- **360° viewers** — Frame Studio's **360° UI** mode wraps any UI frame onto a curved 13-slice 3D screen (drag to orbit full 360°, scroll to zoom, auto-sway, reset); 3D models keep the orbit + walk-through viewer.
+- **Secure approvals over the agent** — when an agent needs permission, a password, OTP, API key or other secret it emits `[[nexus-approval]]` (raw CLI `Password:` / `[y/N]` prompts are caught too). A message bubble appears **over the agent** with an **Open terminal** button → masked **Nexus Secure Terminal** → secret is passed once to the continuation run as `NEXUS_APPROVAL_SECRET` (never stored in chat, project files or logs). **Deny** sends the agent to a safe alternative; desk box and top bar highlight pending approvals.
 - **Real local CLIs, not API wrappers**:
   - Claude models → **`claude`** CLI (`--model … --effort …`)
   - GPT models → **`codex`** CLI (`-m … -c model_reasoning_effort=…`)
@@ -60,6 +64,18 @@ Nexus turns your computer into a tiny AI company headquarters:
 | --- | --- |
 | ![Idle agents on breaks at the break corner](docs/screenshots/09-idle-breaks.png) | ![Custom desks around the break corner](docs/screenshots/10-custom-layout.png) |
 
+| Lights-off night mode — only the monitors glow | Kitchen, table tennis & video-game lounge |
+| --- | --- |
+| ![Lights-off night mode with glowing monitors](docs/screenshots/12-night-mode.png) | ![Agents cooking, playing table tennis and video games](docs/screenshots/13-kitchen-tt-games.png) |
+
+| 360° UI viewer in Frame Studio | Approval bubble over the agent |
+| --- | --- |
+| ![360 degree curved UI viewer](docs/screenshots/14-ui-360.png) | ![Approval message bubble over an agent](docs/screenshots/15-approval-bubble.png) |
+
+| Masked secure terminal | 360° UI viewer (curved screen) |
+| --- | --- |
+| ![Nexus secure terminal for a password request](docs/screenshots/16-secure-terminal.png) | ![360 degree curved UI viewer](docs/screenshots/14-ui-360.png) |
+
 ---
 
 ## 👥 The built-in team
@@ -79,7 +95,7 @@ Nexus turns your computer into a tiny AI company headquarters:
 
 Every specialist ships with:
 
-- a detailed **role charter** and **elite pipeline** (6 quality gates),
+- a detailed **role charter** and **Gated Pipeline v4** (7–8 mandatory gates, each with a check + required proof, a 3-pass revalidation loop, post-deploy verification and — for 3D/mesh roles — a measured mesh validation gate; see `shared/gates.js`),
 - **curated GitHub sources** for their domain (e.g. `goldbergyoni/nodebestpractices`, `OWASP/CheatSheetSeries`, `shadcn-ui/ui`, `microsoft/playwright`, `github/spec-kit`, `mrdoob/three.js`, `Tonejs/Tone.js`, …),
 - a generated local playbook at `.nexus/playbooks/<agent-id>.md`,
 - a distinct low-poly 3D character, outfit, cubicle props and accent color.
@@ -179,13 +195,13 @@ Every agent's brief includes the **Nexus Team Relay protocol**:
 
 Click **Add employee** in the sidebar:
 
-1. **Start from a JD template** — 10 core-team JDs (one per built-in specialist) and many more, among them management, architecture, music, video and the game studio. Selecting a template prefills role, JD summary, skills, responsibilities, GitHub libraries and a suggested avatar/dress color.
+1. **Start from a JD template** — **65 templates**: 10 core-team JDs (one per built-in specialist), 31 specialist roles (data/AI, management, engineering, design, QA, security, creative, business, operations) and 24 game/3D studio roles. Selecting a template prefills role, JD summary, skills, responsibilities, GitHub libraries, gated pipeline family and a suggested avatar/dress color.
 2. Edit the **Job Description**: role/title, summary, required skills, responsibilities, and **GitHub skills, libraries & prompts**. Paste repo links (`owner/repo` or full URLs) or free-form prompt instructions — repo links become clickable sources in the playbook; free-form lines are passed to the agent as custom library instructions.
 3. Choose **name, age, gender (Female / Male / Non-binary / Prefer not to say), one of 10 avatars and dress color** with a live preview.
 4. **Create employee & open desk** — Nexus generates:
    - the agent's AI brief/charter, elite pipeline, GitHub sources and quick prompts from the JD,
    - `.nexus/playbooks/<id>.md` and `docs/team/<id>.md`,
-   - a new cubicle on an extra row of the 3D office (the floor slab, camera framing and labels adapt automatically),
+   - a new cubicle on an extra row of the 3D office with their chosen gated pipeline family (the floor slab, camera framing, kitchen, game lounge and labels adapt automatically),
    - and opens their panel so you can pick CLI, model and effort.
 
 <p align="center">
@@ -253,9 +269,9 @@ The feedback prompt explicitly tells the agent to inspect the screenshot/code, f
   <img src="docs/screenshots/11-annotated-screenshot.png" alt="Annotated screenshot captured from the review window and delivered to the Frontend agent" width="86%" />
 </p>
 
-### 8. Idle breaks — water, tea, lunch & power naps
+### 8. Idle breaks — water, tea, lunch, naps, kitchen, table tennis & video games
 
-Agents don't freeze like statues between tasks. When an agent is idle for a little while, they get up from their chair and walk across the floor to the **break corner** at the center front of the office:
+Agents don't freeze like statues between tasks. When an agent is idle for a little while, they get up from their chair and walk across the floor to one of **nine activity spots** (pure front-end simulation, zero model tokens):
 
 | Break | Where | What you'll see |
 | --- | --- | --- |
@@ -263,17 +279,90 @@ Agents don't freeze like statues between tasks. When an agent is idle for a litt
 | ☕ **Tea** | Vending machine (`TEA · SNACKS · DRINKS`) | Agent picks a tea from the glowing vending machine and sips a steaming mug |
 | 🥪 **Lunch** | Lunch table with stools | Agent sits down and eats a sandwich from the plate; fruit bowl, drinks and flowers on the table |
 | 😴 **Nap** | Beanbag | Agent reclines on the big mustard beanbag, eyes closed, breathing slowly, floating Zzz |
+| 🍳 **Snack** | **Kitchen** (front-left strip) | Agent stands at the hob with a frying pan, stirring and flipping a pancake; steam rises. The kitchen has a fridge with magnets & a shopping note, sink with brass faucet, hob with red kettle, microwave, toaster, cutting board, tiled backsplash, shelves with jars, brass wall lights and a **KITCHEN** sign |
+| 🏓 **Table tennis** | TT zone between the rows (right side) | Up to two agents stand at opposite ends of the green table, paddles swinging. With both playing, an animated ball rallies between them; solo it bounces in practice |
+| 🎮 **Video games** | **Game lounge** (front-right strip) | One agent plays a colorful TV platformer (pads, pulsing screen glow), another plays the neon **NEXUS ARCADE** space-shooter cabinet with joystick & lit buttons — both hold controllers and bounce with the action |
 
-- **Walk cycle:** each agent slides out of their cubicle, follows the column corridors and the aisle to the break corner, and walks back to their seat afterwards. Back-row and custom-row agents route around the lounge sofa and cubicles.
-- **Desk & floor UI:** the desk box switches to an amber away dot and `Away · water cooler` / `Away · tea from the vending machine` / `Away · eating lunch` / `Away · power nap`; a compact emoji badge follows the walker (and bobbles above them while they enjoy the break).
+- **Walk cycle:** each agent slides out of their cubicle, follows the column corridors and the aisle to the break corner / kitchen / game lounge / TT zone, and walks back to their seat afterwards. Back-row and custom-row agents route around the lounge sofa, break corner and cubicles; kitchen & game lounge move forward with extra desk rows.
+- **Desk & floor UI:** the desk box switches to a teal away dot and `Away · cooking a snack in the kitchen` / `Away · playing table tennis` / `Away · playing video games` / `Away · playing arcade games` (plus the four break-corner lines); a compact emoji badge follows each walker and bobbles while they enjoy the activity.
 - **Custom employees & the floor plan:** extra rows place custom desks in columns 0, 1, 3 and 4, leaving the center bay free for the break corner. With only the ten built-in desks, the floor grows an L-shaped front wing so the break corner is always there. The floor, camera framing, rug, plants and inlay automatically refit.
-- **Zero tokens, zero cost:** breaks are scheduled and animated entirely in the renderer — no CLI runs, no chat messages, no model calls. Only one agent can use each station at a time (max four away together).
-- **Work comes first:** the moment you send a task (or a relay arrives), the agent cancels their break and is back at their desk working. Firing an employee also clears their break.
-- **Tunable test hook:** for demos/E2E, dispatch `window.dispatchEvent(new CustomEvent('nexus:break', { detail: { agentId: 'qa', kind: 'water' } }))` (`kind`: `water | tea | lunch | nap`, optional `stayMs` / `speed`, or `{ clear: true }`).
+- **Zero tokens, zero cost:** breaks are scheduled and animated entirely in the renderer — no CLI runs, no chat messages, no model calls; one agent per station, at most nine away together.
+- **Work comes first:** the moment you send a task (or a relay arrives), the agent cancels their break and is back at their desk working. Firing an employee also clears their break; an agent waiting for approval stays at their desk.
+- **Tunable test hook:** for demos/E2E, dispatch `window.dispatchEvent(new CustomEvent('nexus:break', { detail: { agentId: 'qa', kind: 'water' } }))` (`kind`: `water | tea | lunch | nap | snack | tt | game`, optional `stayMs` / `speed`, or `{ clear: true }` which clears active breaks and pauses automatic breaks for 2 minutes).
 
 <p align="center">
   <img src="docs/screenshots/09-idle-breaks.png" alt="Agents on water, tea, lunch and nap breaks at the break corner" width="100%" />
 </p>
+
+<p align="center">
+  <img src="docs/screenshots/13-kitchen-tt-games.png" alt="Agents cooking in the kitchen, playing table tennis and playing video games" width="100%" />
+</p>
+
+### 9. Lights-off night mode — only the monitors glow
+
+Press **Lights off** in the top-bar view pill (persisted in the browser storage, also toggled for the whole floor in screenshots/E2E via `.view-btn--night`):
+
+- The bright studio lighting, wall wash, floor lamp, festoon bulbs and kitchen/meeting wall lights all switch off; the office backdrop turns to a deep night blue and the windows show a **moonlit city skyline** (swap texture rebaked into the static batch).
+- Every cubicle monitor becomes the light source: a soft additive halo around the screen plus a distance-limited `pointLight` in the specialist's accent colour lights their desk, pinboard and character.
+- The game-lounge TV and arcade cabinet keep glowing (flickering point lights) so agents playing video games are lit by their screens; labels stay readable in dark glass style.
+- Toggle it off to return to the bright white/oak day office.
+
+<p align="center">
+  <img src="docs/screenshots/12-night-mode.png" alt="Lights-off night mode — the office is dark and only the monitors glow" width="100%" />
+</p>
+
+### 10. Secure approvals — message over the agent → terminal → secret
+
+When an agent genuinely needs your permission or a secret (password, API key, OTP, confirmation to deploy/delete something), it stops and emits:
+
+```text
+[[nexus-approval]]
+{"kind":"password","title":"Staging DB password","prompt":"Enter the staging database password so I can apply migrations.","why":"Needed to connect to staging."}
+[[/nexus-approval]]
+```
+
+`kind` can be `approval`, `password`, `secret` or `input`. Raw CLI prompts such as `Password:` or `Do you want to proceed? [y/N]` during a run are also detected and turned into the same approval request.
+
+1. Nexus strips the block from the visible chat reply and stores a pending approval on the agent (also survives reload / restart).
+2. A **message bubble appears over the agent** in the 3D office (`Mia needs a secret — Staging DB password` + prompt) with an **Open terminal** button. The desk box gets an amber `Needs your approval · …` state and the top bar shows an `N approvals` chip that opens the first pending request.
+3. **Open terminal** launches the **Nexus Secure Terminal** modal: request title, prompt, reason, the agent's identity and a **masked password field** (with Show/Hide), or simply Approve/Deny for permission requests.
+4. **Send securely & continue** (or Approve) posts the answer to the local server. A raw CLI run still waiting on the prompt is stopped; a continuation run is queued/started for that agent so it carries on with the approval.
+   - Secrets are held in memory only, single-use, and passed to that one continuation run through the child-process environment variable **`NEXUS_APPROVAL_SECRET`** — never in prompt text, chat history, project JSON, `.nexus` files or logs. The agent is told to use it only for the approved action and never print/write it.
+   - **Deny** starts the continuation with “The founder DENIED your request… continue with a safe alternative or report the blocker” and never passes any secret env.
+5. The approval card inside the agent panel shows the same request whenever that agent is selected.
+
+<p align="center">
+  <img src="docs/screenshots/15-approval-bubble.png" alt="Approval message bubble over the agent with an Open terminal button" width="49%" />
+  <img src="docs/screenshots/16-secure-terminal.png" alt="Nexus Secure Terminal with a masked password field" width="49%" />
+</p>
+
+### 11. Gated pipelines v4 — 65 hiring templates, revalidation loops & mesh gate
+
+Nexus now counts **10 built-in live specialists + 65 hiring templates** (10 core-team JDs, 31 professional roles across data/AI, management, engineering, creative, business & operations, and 24 game/3D studio roles), all shipped with gates (see `shared/gates.js`).
+
+| Built-in specialist | Gates | Highlights |
+| --- | --- | --- |
+| Arjun Rao (Backend) | 8 | Domain → Architecture/API/threat model → Modular build → Automated tests → OWASP API Top 10 → Reliability/perf → Revalidate → **Deploy verification** |
+| Mia Torres (Frontend) | 8 | Visual plan/tokens → Accessible components → Every state & breakpoint → WCAG 2.2 AA → Core Web Vitals → Visual & **360° review** → Revalidate → **Post-deploy check** |
+| Lena Park (Designer) | 7 | Discovery → Art direction/tokens → Flows/wireframes → Hi-fi spec → Nielsen + a11y audit → Prototype/frame review → Handoff & revalidation |
+| Priya Nair (QA) | 7 | Risk-based strategy → Test plan/traceability → Automation (user-facing locators) → Negative/security → Visual/a11y regression → Defect retest → Release & post-deploy gate |
+| Daniel Brooks (PM) | 7 | Outcomes → Personas/journeys → PRD & RICE scope → Given/When/Then criteria → Risk register → Traceability → Launch & impact review |
+| Sofia Lindqvist (DevOps) | 8 | Runtime → IaC/containers → CI gates → Progressive delivery & rollback → Observability/SLOs → Security/resilience → **Post-deploy verification** → Runbook & revalidation |
+| Kenji Watanabe (Business PO) | 7 | Market discovery → Personas/journeys → Lean canvas → Business rules → KPI tree → Prioritisation/acceptance → Outcome validation |
+| Zara Hassan (White Hat) | 7 | Scope/rules → STRIDE + OWASP threat model → Static/dependency review → Dynamic/API tests (BOLA, auth, CSRF/SSRF) → Safe PoC → Remediation & retest → Risk sign-off |
+| Leo Martins (Game Designer) | 8 | GDD → Blockout/scale → **Mesh gate** → Rig & skinning → Animation loops → Engine import & perf → Playtest & 360° visual QA → Revalidate & handoff |
+| Amara Osei (Music & Direction) | 7 | Brief/references → Cue map → Composition/synthesis → Dialogue & SFX → Mix & EBU R128 loudness → Storyboard/animatic sync → Revalidation & delivery |
+
+- **Every gate has a check + required proof** and is written into the agent's brief, playbook and upgraded into existing CLI sessions once (`GATE_VERSION = 4`).
+- **Universal revalidation loop:** Plan → Build → Verify (run real checks yourself) → Critique (try to break it) → Fix the root cause & re-run failed + adjacent gates (max 3 passes) → Report pass/fail with proof. Never mark a gate passed without running its check.
+- **Mesh gate (also measured outside the agent):** `tools/nexus-mesh-check.mjs` parses **GLB/glTF/OBJ/STL/FBX** and flags missing normals, textured primitives without UVs, degenerate/zero-area faces (>10%), empty/tiny/huge bounds, non-finite positions, triangle budget (>300k) or hero meshes (>25k) without an `_LOD1` sibling + `_Collision` proxy, rigs with >4 influences / un-normalised or missing weights, and loop-named animation clips whose rotation/translation seam does not match. `server/quality.mjs` runs it for every model deliverable (and merges Blender inspect/motion checks when Blender is installed), sending faults back to the maker before any report is shown.
+- **Research embedded:** the gates synthesise current public best practice — Anthropic *Building Effective Agents* (evaluator–optimizer loops), GitHub **spec-kit** (spec → plan → tasks → verify), Google SRE/DORA golden signals + post-deploy verification, OWASP ASVS/API Security Top 10 & WSTG, W3C WCAG 2.2 AA, Khronos glTF Validator/Asset Auditor + game-ready mesh/LOD/collision checklists, Playwright locator/visual-regression guidance, Design Council Double Diamond, Nielsen’s 10 heuristics and EBU R128 loudness/true-peak rules — plus the curated GitHub repos attached to every role.
+- **Goal & task validation after deploy:** team goals keep their independent checker + Nexus measurements; tasks now finish by verifying the built/running result (health endpoint, real user journey, logs, version, rollback note) before the report is accepted.
+
+### 12. 360° viewers for UI and meshes
+
+- **UI — Frame Studio → 360° UI:** any image frame (SVG/PNG/WebP) wraps onto a curved 13-slice 3D screen on a 130° arc. Drag horizontally to orbit 360° (yaw), vertically to tilt, scroll to zoom, double-click/Reset to recenter; **Auto sway** keeps a gentle live motion. The HUD shows live yaw/tilt. Step frames/play while staying in 360° to watch UI states move in real time.
+- **Meshes — ModelStage:** GLB/GLTF/FBX deliverables open in the 360° orbit/turntable viewer (with auto-spin) or Walk mode, with click-to-pin issue marking and 360° turntable frames used by the mesh/animation gates.
 
 ### Team goals
 
@@ -316,7 +405,7 @@ Models, effects, music and cutscenes need [Blender](https://www.blender.org) (`b
 
 Every finished task opens a report with three questions. All "yes" gives a rating (good 4, great 4.5, outstanding 5, minus 0.75 per correction); any "no" sends the work back with your comment. After each month, a $1,000,000 play-money pool is shared on a 10/20/40/20/10 curve. An average below 3 starts an improvement plan, which ends at 3.5.
 
-### 9. Thought clouds & work log — zero extra tokens
+### 13. Thought clouds & work log — zero extra tokens
 
 Nexus never calls a model to generate progress messages. Instead it maps real CLI events:
 
@@ -382,16 +471,23 @@ All of them are written to be discoverable by **Frame Studio** automatically. Th
 │  │  server/catalog-service.mjs live model/effort discovery + persistence     │  │
 │  │  server/cli.mjs             CLI detection, auth checks, safe .cmd spawn   │  │
 │  │  server/frames.mjs          frames/video scanner + safe asset resolver    │  │
+│  │  server/quality.mjs         measured quality gate + mesh gate loop        │  │
+│  │  server/approvals.mjs       pending approvals + one-time secret vault     │  │
+│  │  server/goals.mjs, queue.mjs, performance.mjs, studio.mjs                 │  │
+│  │  shared/gates.js            Gated Pipeline v4, mesh/deploy rules, approval │  │
+│  │  tools/nexus-mesh-check.mjs glTF/GLB/OBJ/STL mesh validation (mesh gate)   │  │
 │  └───────────────────────────────────────────────────────────────────────────┘  │
 │                                                                                │
 │  ┌──────── React 19 + Three.js (R3F + Drei) renderer ───────────────────────┐  │
-│  │  src/three/OfficeScene.tsx    camera rig, lights, OrbitControls, overlays │  │
-│  │  src/three/OfficeRoom.tsx     architectural shell, floor, lounge, decor   │  │
-│  │  src/three/Cubicle.tsx        desk, partitions, monitor, props, text box  │  │
+│  │  src/three/OfficeScene.tsx    camera rig, lights (day/night), breaks, TT   │  │
+│  │  src/three/OfficeRoom.tsx     architectural shell, floor, night windows   │  │
+│  │  src/three/Zones.tsx          kitchen, TT, reading nook, library, lights   │  │
+│  │  src/three/GameLounge.tsx     TV platformer + neon arcade cabinet          │  │
+│  │  src/three/Cubicle.tsx        desk, monitor glow, approval bubble, labels  │  │
 │  │  src/three/Character.tsx      polygon characters, typing & crying rigs    │  │
-│  │  src/three/BreakCorner.tsx    break corner furniture + idle walkers       │  │
-│  │  src/components/             Sidebar, Topbar, AgentPanel, modals, Frame    │  │
-│  │                              Studio, Team task, New employee, toasts     │  │
+│  │  src/three/BreakCorner.tsx    break corner + idle walkers (cook/TT/game)   │  │
+│  │  src/components/             Sidebar, Topbar, AgentPanel, Frame Studio,    │  │
+│  │                              Ui360View, SecureTerminalModal, modals, …    │  │
 │  └───────────────────────────────────────────────────────────────────────────┘  │
 └────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -440,9 +536,10 @@ All of them are written to be discoverable by **Frame Studio** automatically. Th
 | `POST` | `/api/projects/:id/studio-issue` | send a marked fault in a model, video or sound to a specialist |
 | `POST` | `/api/projects/:id/references?name=…` | add a clip, picture or model as a reference |
 | `POST` | `/api/projects/:id/agents/:agentId/accept` | end a quality check and take the result as it is |
+| `POST` | `/api/projects/:id/approvals/:approvalId/respond` | approve/deny a pending approval, optionally with a one-time secret sent via `NEXUS_APPROVAL_SECRET` to the continuation run |
 | `GET` | `/api/projects/:id/frames` | discover Frame Studio sequences |
 | `GET` | `/api/projects/:id/asset?path=…` | serve a frame/video asset safely from the workspace |
-| `GET` | `/api/projects/:id/events` | SSE stream (`run:started`, `thought`, `run:delta`, `run:done`, `relay:dispatched`, …) |
+| `GET` | `/api/projects/:id/events` | SSE stream (`run:started`, `thought`, `run:delta`, `run:done`, `relay:dispatched`, `approval:requested`, `approval:resolved`, `queue`, `gate`, `goal`, `performance`, …) |
 
 ---
 
@@ -474,15 +571,19 @@ npm run build
 npm run test:e2e                      # or: node scripts/e2e-sandbox.mjs
 node scripts/e2e-visual-review.mjs    # local app -> mark UI issue -> agent fixes it -> reload verifies
 node scripts/e2e-idle-breaks.mjs      # idle agents walk to water / tea / lunch / nap and back
+node scripts/e2e-super-office.mjs     # gates, night mode, kitchen/TT/games, 360 UI, secure approvals
 node scripts/e2e-base-fire.mjs        # fire a built-in employee -> crying ghost -> cubicle removed
+node --test test/gates.test.mjs test/approvals.test.mjs   # gated pipelines, mesh gate, secret env delivery
 ```
 
-- `e2e-sandbox.mjs` drives the real Electron app through: project creation, JD-template hiring, live CLI/model/effort switching, a custom-employee **Team task** with automatic relay to a teammate, file outputs, stopping a run, the crying firing animation + archive, and project removal.
+- `e2e-sandbox.mjs` drives the real Electron app through: project creation, JD-template hiring (66 options = 65 templates + placeholder), live CLI/model/effort switching, a custom-employee **Team task** with automatic relay to a teammate, file outputs, stopping a run, the crying firing animation + archive, and project removal.
 - `e2e-visual-review.mjs` starts a local sample landing page, opens the review window from the Frontend panel, drags a mark over a broken CTA, sends annotated feedback, and verifies the Frontend agent edits `site/index.html` and the reloaded page passes the layout check.
-- `e2e-idle-breaks.mjs` waits for autonomous idle breaks, verifies walkers move, forces all four activities at the break corner (`water`, `tea`, `lunch`, `nap`), checks away status on desk boxes, completes a walk-out → activity → walk-back cycle, confirms work cancels a break, and verifies custom desks wrap around the break corner.
+- `e2e-idle-breaks.mjs` waits for autonomous idle breaks, verifies walkers move, forces the four break-corner activities (`water`, `tea`, `lunch`, `nap`), checks away status on desk boxes, completes a walk-out → activity → walk-back cycle, confirms work cancels a break, and verifies custom desks wrap around the break corner.
+- `e2e-super-office.mjs` verifies the gated pipelines in the live catalog, lights-off night mode toggle, forces kitchen snack + 2-player table tennis + 2 video-game agents, opens the 360° UI viewer and drags it, then runs a real OpenCode approval round-trip: agent asks for a password → bubble over agent → Open terminal → masked secret → continuation starts → secret absent from all files/chats; plus a deny round-trip. Screenshots: `super-00-night.png` … `super-05-after-approval.png`.
 - `e2e-base-fire.mjs` fires a built-in employee and checks the crying ghost cloud, archive file and cubicle removal.
+- `test/gates.test.mjs` checks 65 templates → gate families, mesh validator (valid/invalid GLB, OBJ, STL), approval block parsing and one-time vault; `test/approvals.test.mjs` runs the approval flow against a real Nexus server with a stand-in OpenCode CLI and proves the secret reaches the continuation run only through `NEXUS_APPROVAL_SECRET` (never in prompt, chat, `.nexus` files or logs) and never on deny.
 
-See [docs/TESTING.md](docs/TESTING.md) for the complete test matrix and evidence captured on the development machine (including real CLI runs producing files, relays, frame sequences and archives).
+See [docs/TESTING.md](docs/TESTING.md) for the complete test matrix and evidence captured on the development machine (including real CLI runs producing files, relays, frame sequences, approvals and archives).
 
 ---
 

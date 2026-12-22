@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, Clapperboard, Copy, FolderOpen, House, Network, Orbit, PanelLeftOpen, Tags, Target, TrendingUp } from 'lucide-react';
+import { Check, Clapperboard, Copy, FolderOpen, House, KeyRound, MoonStar, Network, Orbit, PanelLeftOpen, Tags, Target, TrendingUp } from 'lucide-react';
 import type { Goal, Project } from '../types';
 
 type TopbarProps = {
@@ -11,10 +11,14 @@ type TopbarProps = {
   sidebarOpen: boolean;
   autoRotate: boolean;
   showOverlays: boolean;
+  lightsOff: boolean;
   onOpenSidebar: () => void;
   onOverview: () => void;
   onToggleAutoRotate: () => void;
   onToggleOverlays: () => void;
+  onToggleLights: () => void;
+  approvalCount: number;
+  onOpenApproval: () => void;
   onOpenFolder: () => void;
   onCopyPath: () => Promise<void> | void;
   onTeamTask: () => void;
@@ -34,10 +38,14 @@ export function Topbar({
   sidebarOpen,
   autoRotate,
   showOverlays,
+  lightsOff,
   onOpenSidebar,
   onOverview,
   onToggleAutoRotate,
   onToggleOverlays,
+  onToggleLights,
+  approvalCount,
+  onOpenApproval,
   onOpenFolder,
   onCopyPath,
   onTeamTask,
@@ -133,7 +141,28 @@ export function Topbar({
               <Tags size={14} />
               <span>Labels</span>
             </button>
+            <button
+              type="button"
+              className={`view-btn view-btn--night${lightsOff ? ' is-on' : ''}`}
+              onClick={onToggleLights}
+              title={lightsOff ? 'Turn the office lights back on' : 'Lights off — the office goes dark and only the monitors glow'}
+              aria-pressed={lightsOff}
+            >
+              <MoonStar size={14} />
+              <span>Lights off</span>
+            </button>
           </div>
+          {approvalCount > 0 && (
+            <button
+              type="button"
+              className="tool-btn tool-btn--approval"
+              onClick={onOpenApproval}
+              title="An agent is waiting for your approval or a secret in the secure terminal"
+            >
+              <KeyRound size={14} />
+              <span>{approvalCount} approval{approvalCount === 1 ? '' : 's'}</span>
+            </button>
+          )}
           <button
             type="button"
             className={`tool-btn tool-btn--team${goal?.status === 'paused' ? ' is-waiting' : ''}`}
