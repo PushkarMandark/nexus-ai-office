@@ -517,6 +517,27 @@ export default function App() {
     return res.stopped;
   }, []);
 
+  // The CLI belongs to the office, not to one desk: everybody moves together.
+  const handleOfficeCli = useCallback(
+    async (cli: string) => {
+      const pid = activeIdRef.current;
+      if (!pid) throw new Error('No active project.');
+      const res = await api.setOfficeCli(pid, cli);
+      if (activeIdRef.current !== pid) return;
+      setProject((prev) => {
+        if (!prev || prev.id !== pid) return prev;
+        // Only model and effort change; live status may be newer here than in the response.
+        const agents = { ...prev.agents };
+        for (const [id, st] of Object.entries(res.agents)) {
+          if (agents[id]) agents[id] = { ...agents[id], modelId: st.modelId, effort: st.effort };
+        }
+        return { ...prev, cli: res.cli, agents };
+      });
+      if (res.project?.updatedAt) bumpProject(pid, res.project.updatedAt);
+    },
+    [bumpProject]
+  );
+
   const handleUpdateConfig = useCallback(
     async (agentId: string, patch: { modelId?: string; effort?: string }) => {
       const pid = activeIdRef.current;
@@ -903,6 +924,7 @@ export default function App() {
               onSend={handleSend}
               onStop={handleStop}
               onUpdateConfig={handleUpdateConfig}
+              onOfficeCli={handleOfficeCli}
               onResetSession={handleResetSession}
               onHandoff={handleHandoff}
               onOpenFolder={() => void handleOpenFolder()}

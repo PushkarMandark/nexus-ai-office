@@ -41,7 +41,7 @@ export function WelcomeOverlay({ onCreate }: { onCreate: () => void }) {
             </span>
             <div>
               <strong>Claude Code &amp; Codex CLIs</strong>
-              <small>Pick a model and reasoning effort per agent — set in the CLI itself.</small>
+              <small>One CLI for the whole office, with a model and reasoning effort per agent.</small>
             </div>
           </div>
           <div className="welcome__feature">

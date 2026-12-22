@@ -89,6 +89,8 @@ export interface Project {
   folder: string;
   createdAt: string;
   updatedAt: string;
+  /** The CLI the whole office runs on; null until chosen. */
+  cli?: string | null;
   agents: Record<string, AgentRuntime>;
   customAgents?: AgentDef[];
   firedBaseAgents?: string[];

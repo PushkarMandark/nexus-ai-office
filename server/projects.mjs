@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AGENTS, AGENT_MAP, FRAME_GUIDE, defaultAgentsState } from '../shared/catalog.js';
 import { AVATAR_PRESETS, GENDERS, buildCustomAgent } from '../shared/employees.js';
-import { getModelById } from './catalog-service.mjs';
+import { getCatalogModels, getModelById } from './catalog-service.mjs';
 
 export class HttpError extends Error {
   constructor(status, message, extra = {}) {
@@ -75,6 +75,22 @@ function customStateDefault(agent) {
     lastRunAt: null,
     sessions: {},
   };
+}
+
+/** The model everyone lands on when the office switches to a CLI: its recommended one, else the first. */
+function defaultModelForCli(cli) {
+  const list = getCatalogModels().models.filter((m) => m.provider === cli);
+  return list.find((m) => m.recommended) || list[0] || null;
+}
+
+/**
+ * Keep one team member on the office CLI. Somebody already on it keeps their model and effort;
+ * anybody else moves to the CLI's default. Sessions are stored per CLI, so none are lost.
+ */
+function alignToOfficeCli(agentState, cli, pick = defaultModelForCli(cli)) {
+  if (!cli || !pick || getModelById(agentState.modelId)?.provider === cli) return;
+  agentState.modelId = pick.id;
+  agentState.effort = pick.defaultEffort;
 }
 
 function sanitizeCustomAgents(raw) {
@@ -158,6 +174,8 @@ function normalizeProject(raw, folder) {
     customAgents,
     firedBaseAgents,
     firedCustomAgents,
+    // The one CLI the whole office runs on; null until somebody chooses it.
+    cli: typeof raw.cli === 'string' && raw.cli ? raw.cli : null,
     agents: {},
   };
   const defaults = defaultAgentsState();
@@ -190,6 +208,7 @@ function normalizeProject(raw, folder) {
             : stored.lastMessage || def.lastMessage,
       lastRunStatus: stored.status === 'working' ? null : stored.lastRunStatus || null,
     };
+    alignToOfficeCli(project.agents[agent.id], project.cli);
   }
   return project;
 }
@@ -470,6 +489,7 @@ export function createProject({ name, description = '', folder }) {
     customAgents: [],
     firedBaseAgents: [],
     firedCustomAgents: [],
+    cli: null,
     agents: defaultAgentsState(),
   };
 
@@ -515,6 +535,19 @@ export function updateProjectMeta(project, { name, description }) {
   return project;
 }
 
+/** Switch the whole office to one CLI. Runs already in progress finish on the model they started with. */
+export function updateOfficeCli(project, cli) {
+  const pick = defaultModelForCli(cli);
+  if (!pick) {
+    throw new HttpError(400, 'No models are available for that CLI. Refresh the catalog or check your installation.');
+  }
+  project.cli = pick.provider;
+  for (const agentState of Object.values(project.agents)) alignToOfficeCli(agentState, project.cli, pick);
+  touchProject(project);
+  saveProject(project);
+  return project;
+}
+
 export function updateAgentConfig(project, agentId, { modelId, effort }) {
   if (!agentOf(project, agentId)) throw new HttpError(404, 'Unknown team member.');
   const agentState = project.agents[agentId];
@@ -523,6 +556,9 @@ export function updateAgentConfig(project, agentId, { modelId, effort }) {
   const model = getModelById(nextModelId, { refreshIfMissing: true });
   if (!model) {
     throw new HttpError(400, 'That model is not available in the current CLI catalog. Refresh the catalog and try again.');
+  }
+  if (project.cli && model.provider !== project.cli) {
+    throw new HttpError(400, 'The whole office runs on one CLI. Switch the CLI first, then choose one of its models.');
   }
   let nextEffort = effort !== undefined ? effort : agentState.effort;
   if (!model.efforts.includes(nextEffort)) {
@@ -614,6 +650,7 @@ export function addEmployee(project, input) {
     ...customStateDefault(agent),
     lastMessage: `${agent.firstName} just joined the floor — say hello or give a first task.`,
   };
+  alignToOfficeCli(project.agents[agent.id], project.cli);
   touchProject(project);
   ensurePlaybooks(project);
   saveProject(project);

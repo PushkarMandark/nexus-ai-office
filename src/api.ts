@@ -85,6 +85,11 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ agent: { id: agentId, ...body } }),
     }),
+  setOfficeCli: (projectId: string, cli: string) =>
+    request<{ project: ProjectSummary; cli: string; agents: Record<string, AgentRuntime> }>(
+      `/api/projects/${encodeURIComponent(projectId)}`,
+      { method: 'PATCH', body: JSON.stringify({ cli }) }
+    ),
   deleteProject: (id: string) =>
     request<{ ok: boolean; removedId: string; folder: string }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   runAgent: (projectId: string, agentId: string, message: string) =>

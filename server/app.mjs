@@ -25,6 +25,7 @@ import {
   saveFeedbackScreenshot,
   teamOf,
   updateAgentConfig,
+  updateOfficeCli,
   updateProjectMeta,
   getStoragePaths as paths,
 } from './projects.mjs';
@@ -299,12 +300,15 @@ export async function startNexusServer({
           effort: body.agent.effort,
         });
       }
+    } else if (body.cli !== undefined) {
+      updateOfficeCli(project, String(body.cli));
     } else if (body.name !== undefined || body.description !== undefined) {
       updateProjectMeta(project, { name: body.name, description: body.description });
     }
     res.json({
       project: { ...projectSummary(project), workingCount: getWorkingCount(project.id) },
       agent,
+      ...(body.cli !== undefined ? { cli: project.cli, agents: project.agents } : {}),
     });
   });
 

@@ -344,6 +344,7 @@ type AgentPanelProps = {
   onSend: (agentId: string, message: string) => Promise<void>;
   onStop: (agentId: string) => Promise<boolean>;
   onUpdateConfig: (agentId: string, patch: { modelId?: string; effort?: string }) => Promise<void>;
+  onOfficeCli: (cli: string) => Promise<void>;
   onResetSession: (agentId: string) => Promise<void>;
   onHandoff: (fromAgentId: string, toAgentId: string) => Promise<void>;
   onOpenFolder: () => void;
@@ -368,6 +369,7 @@ export function AgentPanel({
   onSend,
   onStop,
   onUpdateConfig,
+  onOfficeCli,
   onResetSession,
   onHandoff,
   onOpenFolder,
@@ -416,6 +418,11 @@ export function AgentPanel({
     const ids = model?.efforts?.length ? model.efforts : ['low', 'medium', 'high'];
     return ids.map((id) => EFFORTS.find((e) => e.id === id) || { id, label: effortLabelOr(id), hint: '' });
   }, [model]);
+  // Offices from before the shared setting can still be mixed; offer to bring everyone together.
+  const mixedClis = agents.some((a) => {
+    const m = modelMap[project.agents[a.id]?.modelId || a.defaultModel];
+    return Boolean(m && m.provider !== currentCli);
+  });
   const providerMeta = model ? PROVIDERS[model.provider] : null;
   const providerState = providers.find((p) => p.id === model?.provider);
   const providerHealth = !providerState ? 'unknown' : providerState.ready ? 'ready' : providerState.installed ? 'warn' : 'off';
@@ -518,15 +525,14 @@ export function AgentPanel({
   };
 
   const handleCliChange = async (newCli: string) => {
-    if (newCli === currentCli) return;
     const list = models.filter((m) => m.provider === newCli);
     if (!list.length) {
       onNotify(`No models are available for the ${newCli} CLI right now. Refresh the catalog or check your installation.`, 'error');
       return;
     }
-    const pick = list.find((m) => m.recommended) || list[0];
     try {
-      await onUpdateConfig(agent.id, { modelId: pick.id, effort: pick.defaultEffort });
+      await onOfficeCli(newCli);
+      onNotify(`Everyone in the office now uses ${PROVIDERS[newCli as keyof typeof PROVIDERS]?.name || newCli}.`, 'success');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Could not switch the CLI.', 'error');
     }
@@ -626,7 +632,7 @@ export function AgentPanel({
       <div className="panel__config">
         <div className="config-grid config-grid--three">
           <label className="select-field">
-            <span className="select-field__label">CLI</span>
+            <span className="select-field__label">CLI · everyone</span>
             <div className="select-wrap" title={providerMeta ? `${providerMeta.name} · ${providerMeta.vendor}` : 'CLI'}>
               <select
                 value={currentCli}
@@ -726,6 +732,11 @@ export function AgentPanel({
           <Terminal size={12} />
           <code>{activeModelArg}</code>
         </div>
+        {mixedClis && (
+          <button type="button" className="fresh-btn" onClick={() => void handleCliChange(currentCli)}>
+            Use {providerMeta?.name || currentCli} for everyone
+          </button>
+        )}
         {effortHint && (
           <div className="config-note">
             {effortHint} · set in the CLI itself ({currentCli === 'codex' ? '-c model_reasoning_effort' : currentCli === 'claude' ? '--effort' : '-m model#variant'}).

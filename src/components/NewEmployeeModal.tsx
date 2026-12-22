@@ -491,7 +491,7 @@ export function NewEmployeeModal({ open, projectName, customCount, onClose, onCr
         </div>
 
         <div className="employee-foot">
-          <span className="modal__note">The new specialist starts idle at their desk — open their panel to choose CLI, model and effort.</span>
+          <span className="modal__note">The new specialist starts idle at their desk — they use the office CLI; open their panel to choose model and effort.</span>
           <div className="modal__buttons">
             <button type="button" className="btn btn--ghost" onClick={onClose} disabled={submitting}>
               Cancel
