@@ -525,6 +525,7 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
 
     // Defaults: relaxed standing / walking pose.
     let poseY = 0;
+    let poseZ = 0;
     let poseRX = 0;
     let bodyRX = 0.025;
     let legLx = walking ? Math.sin(cycle) * 0.56 : 0;
@@ -563,11 +564,14 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
       } else if (spot.pose === 'nap') {
         // Power nap: lounging back on the beanbag, legs stretched out, eyes closed, slow breathing.
         const breathe = Math.sin(t * 1.25 + ph);
-        poseY = -0.27 + breathe * 0.012;
-        poseRX = -0.5 + breathe * 0.02;
-        bodyRX = 0.08;
-        legLx = -0.82;
-        legRx = -0.98 + Math.sin(t * 0.9 + ph) * 0.02;
+        // The pose group pivots at the feet, so reclining swings the hips back into the backrest;
+        // poseZ brings them forward again so the hips rest on the cushion and the head on the backrest.
+        poseY = -0.01 + breathe * 0.012;
+        poseZ = 0.79;
+        poseRX = -0.75 + breathe * 0.01;
+        bodyRX = 0;
+        legLx = -0.63;
+        legRx = -0.5 + Math.sin(t * 0.9 + ph) * 0.02;
         armLx = -0.15;
         armRx = -0.1;
         armLz = -0.38;
@@ -599,6 +603,7 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
 
     if (poseRef.current) {
       poseRef.current.position.y = damp(poseRef.current.position.y, poseY, nextPhase === 'walk' || nextPhase === 'return' ? 30 : 7, delta);
+      poseRef.current.position.z = damp(poseRef.current.position.z, poseZ, 7, delta);
       poseRef.current.rotation.x = damp(poseRef.current.rotation.x, poseRX, 7, delta);
     }
     if (bodyRef.current) {
