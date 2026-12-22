@@ -120,6 +120,9 @@ export function publicRun(run) {
     provider: run.model.provider,
     userMessageId: run.userMessageId,
     kind: run.kind || 'task',
+    taskLabel: run.taskLabel || '',
+    fromAgentName: run.fromAgentName || null,
+    goalStep: run.goal?.step || null,
     relayDepth: run.relay?.depth ?? 0,
     relayBudgetRemaining: tree ? tree.budget : 0,
   };
@@ -860,6 +863,7 @@ function processRelayQueue() {
           const to = agentOf(project, item.toAgentId);
           const res = startAgentRun(project, item.toAgentId, {
             message: buildRelayUserMessage(item, project),
+            label: item.kind === 'reply' ? `Review ${from.firstName}'s result` : item.task,
             kind: 'relay',
             from: { agentId: from.id, name: from.name, role: from.role, relay: true, reply: item.kind === 'reply' },
             relay: {
@@ -1281,13 +1285,17 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
     console.warn('[nexus] could not record the task report:', err.message);
   }
 
-  // Dispatch any queued relays now that this run released its lane/target, then other waiting work.
-  setImmediate(processRelayQueue);
+  // Founder queues and goals get the freed lane first; queued relays take whatever is left.
   setImmediate(() => {
     try {
       runFinished(project, run, message, rawContent);
     } catch (err) {
       console.warn('[nexus] could not start waiting work:', err.message);
+    }
+    try {
+      processRelayQueue();
+    } catch (err) {
+      console.warn('[nexus] could not dispatch queued relays:', err.message);
     }
   });
 }
@@ -1296,7 +1304,7 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
 /* Public run API                                                      */
 /* ------------------------------------------------------------------ */
 
-export function startAgentRun(project, agentId, { runId = newId('run'), message, kind = 'task', from = null, relay = null, goal = null, gate = null, display = null, extraInstruction = null, extraUserMessage = null, approvalRef = null }) {
+export function startAgentRun(project, agentId, { runId = newId('run'), message, kind = 'task', from = null, relay = null, goal = null, gate = null, display = null, label = null, extraInstruction = null, extraUserMessage = null, approvalRef = null }) {
   const agent = agentOf(project, agentId);
   if (!agent) throw new HttpError(404, 'Unknown team member.');
   const agentState = project.agents[agentId];
@@ -1427,6 +1435,8 @@ export function startAgentRun(project, agentId, { runId = newId('run'), message,
     silentMs: 0,
     elapsedMs: 0,
     task: text,
+    taskLabel: compact(String(label || display || text).replace(/\s+/g, ' ').trim(), 180),
+    fromAgentName: from?.name || null,
     goal,
     gate,
     finished: false,

@@ -271,6 +271,8 @@ export async function startNexusServer({
   settleAll();
   // Work that was waiting when the app closed goes on by itself once the CLIs have been found.
   setTimeout(startWaitingWork, 4000).unref();
+  // Goals and queues never wait on a missed event: every few seconds anything that can start is started.
+  setInterval(startWaitingWork, 4000).unref();
   setInterval(settleAll, 15 * 60 * 1000).unref();
 
   const app = express();

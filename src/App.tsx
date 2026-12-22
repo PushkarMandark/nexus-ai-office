@@ -27,6 +27,7 @@ import { NewEmployeeModal } from './components/NewEmployeeModal';
 import { TeamTaskModal } from './components/TeamTaskModal';
 import { GoalModal } from './components/GoalModal';
 import { PerformanceModal } from './components/PerformanceModal';
+import { WorkBoardModal } from './components/WorkBoardModal';
 import { TaskReportModal } from './components/TaskReportModal';
 import { FrameStudio } from './components/FrameStudio';
 import { GameTeamModal } from './components/GameTeamModal';
@@ -70,6 +71,7 @@ export default function App() {
   const [showPerformance, setShowPerformance] = useState(false);
   const [goal, setGoal] = useState<Goal | null>(null);
   const [showGoal, setShowGoal] = useState(false);
+  const [showWork, setShowWork] = useState(false);
   const [openReportId, setOpenReportId] = useState<string | null>(null);
   /** Reports that must not open by themselves (again): put off, or already waiting at start. */
   const [quietReports, setQuietReports] = useState<Set<string>>(new Set());
@@ -264,6 +266,7 @@ export default function App() {
       setShowFrames(false);
       setShowTeamTask(false);
       setShowAddEmployee(false);
+      setShowWork(false);
       setFireTargetId(null);
       setVisualReview(null);
       setApprovalAgentId(null);
@@ -276,6 +279,10 @@ export default function App() {
     let cancelled = false;
     let es: EventSource | null = null;
     let openCount = 0;
+    let synced = false;
+    let initialLoadDone = false;
+    let flushPending = () => {};
+    const pendingEvents: any[] = [];
     setDetailLoading(true);
     setDetailError('');
     setProject(null);
@@ -287,6 +294,7 @@ export default function App() {
     setOpenReportId(null);
     setGoal(null);
     setShowGoal(false);
+    setShowWork(false);
 
     // Newest video or model seen so far; null until the first scan, so old work is not announced.
     let newest: number | null = null;
@@ -352,18 +360,18 @@ export default function App() {
       esRef.current = es;
       es.onopen = () => {
         openCount += 1;
-        // After an automatic reconnect, re-sync anything missed while offline.
-        if (openCount > 1) void load(true);
-      };
-      es.onmessage = (e) => {
-        if (cancelled) return;
-        let ev: any;
-        try {
-          ev = JSON.parse(e.data);
-        } catch {
-          return;
+        // After an automatic reconnect (or if the stream opens after the first load), re-sync.
+        if (openCount > 1) {
+          synced = false;
+          void load(true).finally(() => {
+            if (!cancelled) flushPending();
+          });
+        } else if (initialLoadDone && !synced) {
+          flushPending();
         }
-        if (!ev || !ev.type) return;
+      };
+      const handleEvent = (ev: any) => {
+        if (cancelled || !ev || !ev.type) return;
 
         if (ev.type === 'run:started') {
           applyRunStarted(pid, ev.run, ev.userMessage);
@@ -493,13 +501,37 @@ export default function App() {
           return;
         }
       };
+      flushPending = () => {
+        if (cancelled) return;
+        synced = true;
+        const queued = pendingEvents.splice(0);
+        for (const ev of queued) handleEvent(ev);
+      };
+      es.onmessage = (e) => {
+        if (cancelled) return;
+        let ev: any;
+        try {
+          ev = JSON.parse(e.data);
+        } catch {
+          return;
+        }
+        if (!ev || !ev.type) return;
+        if (!synced) {
+          pendingEvents.push(ev);
+          return;
+        }
+        handleEvent(ev);
+      };
       es.onerror = () => {
         // EventSource retries automatically; onopen above re-syncs after reconnect.
       };
     };
 
-    void load(false).then(() => {
-      if (!cancelled) connect();
+    connect();
+    void load(false).finally(() => {
+      if (cancelled) return;
+      initialLoadDone = true;
+      if (openCount > 0 && !synced) flushPending();
     });
 
     return () => {
@@ -533,6 +565,7 @@ export default function App() {
     setShowAddEmployee(false);
     setShowFrames(false);
     setShowTeamTask(false);
+    setShowWork(false);
     setFireTargetId(null);
     setVisualReview(null);
     setApprovalAgentId(null);
@@ -625,12 +658,25 @@ export default function App() {
       const pid = activeIdRef.current;
       if (!pid) throw new Error('No active project.');
       const res = await api.runAgent(pid, agentId, message);
-      // A queued task arrives through the event stream.
-      if (activeIdRef.current === pid && !res.queued) {
-        applyRunStarted(pid, res.run, res.userMessage);
+      if (activeIdRef.current !== pid) return;
+      if (res.queued) {
+        // Show the queue item at once even if the event stream is reconnecting.
+        const item = res.queued;
+        setProject((prev) => {
+          if (!prev || prev.id !== pid) return prev;
+          const st = prev.agents[agentId];
+          if (!st) return prev;
+          const queue = st.queue || [];
+          if (queue.some((q) => q.id === item.id)) return prev;
+          return { ...prev, agents: { ...prev.agents, [agentId]: { ...st, queue: [...queue, item] } } };
+        });
+        const who = teamMapRef.current[agentId]?.firstName || 'Your agent';
+        notify(`${who} is busy — the task is queued and starts automatically. See Work for progress.`, 'info');
+        return;
       }
+      applyRunStarted(pid, res.run, res.userMessage);
     },
-    [applyRunStarted]
+    [applyRunStarted, notify]
   );
 
   const handleStop = useCallback(async (agentId: string) => {
@@ -747,6 +793,7 @@ export default function App() {
       if (!res.queued) applyRunStarted(pid, res.run, res.userMessage);
       const leadId = res.queued ? res.agentId : res.run.agentId;
       setShowTeamTask(false);
+      setShowWork(true);
       setSelectedAgentId(leadId);
       setAutoRotate(false);
       setFocus((prev) => ({ agentId: leadId, nonce: prev.nonce + 1 }));
@@ -973,12 +1020,23 @@ export default function App() {
   const approval = approvalAgent && activeProject ? activeProject.agents[approvalAgent.id]?.approval || null : null;
   const pendingApprovalIds = team.filter((a) => activeProject?.agents[a.id]?.approval?.status === 'pending').map((a) => a.id);
   const workingCount = Object.keys(runs).length;
+  const queuedCount = team.reduce((n, a) => n + (activeProject?.agents[a.id]?.queue?.length || 0), 0);
+  const goalReserved = useMemo(() => {
+    if (!goal || goal.status !== 'active') return [] as string[];
+    const ids = new Set<string>();
+    if (goal.leadId) ids.add(goal.leadId);
+    if (goal.phase === 'verify' && goal.checkerId) ids.add(goal.checkerId);
+    if (goal.phase === 'work') {
+      for (const t of goal.tasks) if (t.round === goal.round && (t.status === 'queued' || t.status === 'running')) ids.add(t.to);
+    }
+    return [...ids];
+  }, [goal]);
   const activeSummary = useMemo(() => projects.find((p) => p.id === activeId) || null, [projects, activeId]);
   const selectedAgentState = activeProject && selectedAgent ? activeProject.agents[selectedAgent.id] : null;
   const selectedMessages = selectedAgent ? chats[selectedAgent.id] || [] : [];
   const fireTarget = fireTargetId ? teamMap[fireTargetId] || null : null;
   const otherDialogOpen =
-    showNewProject || showAddEmployee || showGameTeam || showTeamTask || showFrames || showPerformance || showGoal || Boolean(visualReview || fireTargetId || deleteTarget);
+    showNewProject || showAddEmployee || showGameTeam || showTeamTask || showFrames || showPerformance || showGoal || showWork || Boolean(visualReview || fireTargetId || deleteTarget);
   const pendingReports = performance?.waiting.filter((r) => r.status === 'pending') || [];
   const report =
     pendingReports.find((r) => r.id === openReportId) ||
@@ -1042,6 +1100,7 @@ export default function App() {
               showOverlays={showOverlays}
               autoRotate={autoRotate}
               lightsOff={lightsOff}
+              reservedIds={goalReserved}
               onSelectAgent={selectAgent}
               onOpenApproval={handleOpenApproval}
             />
@@ -1051,6 +1110,7 @@ export default function App() {
             project={activeProject}
             loading={detailLoading || booting}
             workingCount={workingCount}
+            queuedCount={queuedCount}
             maxConcurrency={config?.maxConcurrency || 5}
             frameCount={frameCount}
             sidebarOpen={sidebarOpen}
@@ -1066,6 +1126,7 @@ export default function App() {
             onOpenApproval={() => {
               if (pendingApprovalIds[0]) setApprovalAgentId(pendingApprovalIds[0]);
             }}
+            onOpenWork={() => setShowWork(true)}
             onOpenFolder={() => void handleOpenFolder()}
             onCopyPath={handleCopyPath}
             onTeamTask={() => setShowTeamTask(true)}
@@ -1233,12 +1294,35 @@ export default function App() {
         />
       )}
 
+      {activeProject && showWork && (
+        <WorkBoardModal
+          runs={runs}
+          project={activeProject}
+          agents={team}
+          agentMap={teamMap}
+          goal={goal}
+          maxConcurrency={config?.maxConcurrency || 5}
+          onClose={() => setShowWork(false)}
+          onStop={async (agentId) => {
+            const stopped = await handleStop(agentId);
+            if (stopped) notify(`${teamMapRef.current[agentId]?.firstName || 'The agent'} stopped.`, 'info');
+            return stopped;
+          }}
+          onOpenGoal={() => {
+            setShowWork(false);
+            setShowGoal(true);
+          }}
+        />
+      )}
+
       {activeProject && showGoal && (
         <GoalModal
           key={activeProject.id}
           goal={goal}
           agents={team}
           agentMap={teamMap}
+          runs={runs}
+          maxConcurrency={config?.maxConcurrency || 5}
           onClose={() => setShowGoal(false)}
           onStart={async (text, leadAgentId) => setGoal((await api.sendGoal(activeProject.id, { text, leadAgentId })).goal)}
           onControl={async (action, note) => setGoal((await api.sendGoal(activeProject.id, { action, note })).goal)}

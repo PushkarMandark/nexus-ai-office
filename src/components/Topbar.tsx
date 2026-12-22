@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
-import { Check, Clapperboard, Copy, FolderOpen, House, KeyRound, MoonStar, Network, Orbit, PanelLeftOpen, Tags, Target, TrendingUp } from 'lucide-react';
+import { Activity, Check, Clapperboard, Copy, FolderOpen, House, KeyRound, MoonStar, Network, Orbit, PanelLeftOpen, Tags, Target, TrendingUp } from 'lucide-react';
 import type { Goal, Project } from '../types';
 
 type TopbarProps = {
   project: Project | null;
   loading: boolean;
   workingCount: number;
+  queuedCount: number;
   maxConcurrency: number;
   frameCount: number;
   sidebarOpen: boolean;
@@ -19,6 +20,7 @@ type TopbarProps = {
   onToggleLights: () => void;
   approvalCount: number;
   onOpenApproval: () => void;
+  onOpenWork: () => void;
   onOpenFolder: () => void;
   onCopyPath: () => Promise<void> | void;
   onTeamTask: () => void;
@@ -33,6 +35,7 @@ export function Topbar({
   project,
   loading,
   workingCount,
+  queuedCount,
   maxConcurrency,
   frameCount,
   sidebarOpen,
@@ -46,6 +49,7 @@ export function Topbar({
   onToggleLights,
   approvalCount,
   onOpenApproval,
+  onOpenWork,
   onOpenFolder,
   onCopyPath,
   onTeamTask,
@@ -182,6 +186,16 @@ export function Topbar({
           >
             <Network size={14} />
             <span>Team task</span>
+          </button>
+          <button
+            type="button"
+            className={`tool-btn tool-btn--work${workingCount > 0 ? ' is-live' : ''}`}
+            onClick={onOpenWork}
+            title="Live work: see what every agent is running, their latest step and queued tasks"
+          >
+            <Activity size={14} />
+            <span>Work</span>
+            {workingCount > 0 ? <em>{workingCount}</em> : queuedCount > 0 ? <em>{queuedCount}</em> : null}
           </button>
           <button
             type="button"

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Check, Circle, LoaderCircle, Pause, Play, Square, Target, X } from 'lucide-react';
+import { Check, Circle, Clock, LoaderCircle, Pause, Play, Square, Target, X } from 'lucide-react';
 import { formatClock } from '../api';
-import type { AgentDef, Goal } from '../types';
+import type { ActiveRun, AgentDef, Goal } from '../types';
 import { AgentAvatar } from './AgentAvatar';
 
 const STATUS: Record<Goal['status'], string> = { active: 'Working', paused: 'Waiting for you', reached: 'Reached', stopped: 'Stopped' };
@@ -11,12 +11,15 @@ type GoalModalProps = {
   goal: Goal | null;
   agents: AgentDef[];
   agentMap: Record<string, AgentDef>;
+  /** Live runs, so the goal view never claims somebody is planning while they are not. */
+  runs: Record<string, ActiveRun>;
+  maxConcurrency: number;
   onClose: () => void;
   onStart: (text: string, leadAgentId: string) => Promise<void>;
   onControl: (action: 'pause' | 'resume' | 'stop' | 'note', note?: string) => Promise<void>;
 };
 
-export function GoalModal({ goal, agents, agentMap, onClose, onStart, onControl }: GoalModalProps) {
+export function GoalModal({ goal, agents, agentMap, runs, maxConcurrency, onClose, onStart, onControl }: GoalModalProps) {
   const open = goal && (goal.status === 'active' || goal.status === 'paused') ? goal : null;
   const [writeNew, setWriteNew] = useState(!goal);
   const [text, setText] = useState('');
@@ -50,16 +53,59 @@ export function GoalModal({ goal, agents, agentMap, onClose, onStart, onControl 
   const showForm = !open && (writeNew || !goal);
   const met = goal?.criteria.filter((c) => c.met).length || 0;
   const roundTasks = goal?.tasks.filter((t) => t.round === goal.round) || [];
-  const now =
-    goal?.phase === 'work'
-      ? `Round ${goal.round}: the team is working`
-      : goal?.phase === 'measure'
-      ? 'Nexus is measuring the finished files'
-      : goal?.phase === 'verify'
-        ? `${agentMap[goal.checkerId || '']?.firstName || 'A teammate'} is checking whether the goal is really reached`
-        : goal?.round
-          ? `${agentMap[goal.leadId]?.firstName || 'The lead'} is reviewing round ${goal.round}`
-          : `${agentMap[goal?.leadId || '']?.firstName || 'The lead'} is planning the first round`;
+  const activeCount = Object.keys(runs).length;
+  const busyLanes = activeCount >= maxConcurrency;
+  const leadName = agentMap[goal?.leadId || '']?.firstName || 'The lead';
+  const leadRun = goal ? runs[goal.leadId] : null;
+  const checkerRun = goal?.checkerId ? runs[goal.checkerId] : null;
+  const taskCounts = {
+    running: roundTasks.filter((t) => t.status === 'running').length,
+    queued: roundTasks.filter((t) => t.status === 'queued').length,
+    done: roundTasks.filter((t) => t.status === 'done').length,
+    failed: roundTasks.filter((t) => t.status === 'failed').length,
+  };
+  let now = '';
+  let moving = true;
+  if (goal?.phase === 'work') {
+    now =
+      taskCounts.running > 0
+        ? `Round ${goal.round}: ${taskCounts.running} running · ${taskCounts.queued} next · ${taskCounts.done} done`
+        : taskCounts.queued > 0
+          ? busyLanes
+            ? `Round ${goal.round}: ${taskCounts.queued} task${taskCounts.queued === 1 ? '' : 's'} waiting for a free desk lane (${activeCount}/${maxConcurrency} busy)`
+            : `Round ${goal.round}: starting ${taskCounts.queued} task${taskCounts.queued === 1 ? '' : 's'}…`
+          : `Round ${goal.round}: wrapping up`;
+    moving = taskCounts.running > 0;
+  } else if (goal?.phase === 'measure') {
+    now = 'Nexus is measuring the finished files';
+  } else if (goal?.phase === 'verify') {
+    const who = agentMap[goal.checkerId || '']?.firstName || 'A teammate';
+    if (checkerRun) now = `${who} is checking whether the goal is really reached`;
+    else {
+      now = busyLanes
+        ? `${who} is waiting for a free desk lane to run the independent check (${activeCount}/${maxConcurrency} busy)`
+        : `${who} is starting the independent check…`;
+      moving = false;
+    }
+  } else if (goal?.round) {
+    if (leadRun?.kind === 'goal') now = `${leadName} is reviewing round ${goal.round}`;
+    else if (leadRun) now = `${leadName} is finishing another task, then reviews round ${goal.round}`;
+    else {
+      now = busyLanes
+        ? `${leadName} is waiting for a free desk lane to review round ${goal.round} (${activeCount}/${maxConcurrency} busy)`
+        : `${leadName} is starting the review of round ${goal.round}…`;
+      moving = false;
+    }
+  } else if (leadRun?.kind === 'goal') {
+    now = `${leadName} is planning the first round`;
+  } else if (leadRun) {
+    now = `${leadName} is finishing another task, then plans the first round`;
+  } else {
+    now = busyLanes
+      ? `${leadName} is waiting for a free desk lane to plan the first round (${activeCount}/${maxConcurrency} busy)`
+      : `${leadName} is starting to plan the first round…`;
+    moving = false;
+  }
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
@@ -102,7 +148,11 @@ export function GoalModal({ goal, agents, agentMap, onClose, onStart, onControl 
           goal && (
             <div className="goal-view">
               <p className="goal-text">{goal.text}</p>
-              {goal.status === 'active' && <p className="goal-now"><LoaderCircle size={14} className="spin" /> {now}</p>}
+              {goal.status === 'active' && (
+                <p className="goal-now">
+                  {moving ? <LoaderCircle size={14} className="spin" /> : <Clock size={14} />} {now}
+                </p>
+              )}
               {goal.status === 'paused' && <p className="goal-now is-paused"><Pause size={14} /> {goal.pausedReason}</p>}
               {goal.criteria.length > 0 && (
                 <ul className="goal-criteria">

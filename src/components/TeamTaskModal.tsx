@@ -190,7 +190,7 @@ export function TeamTaskModal({ open, projectName, agents, onClose, onSubmit }: 
 
           <div className="modal__actions">
             <span className="modal__note">
-              <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to launch · routing costs 0 extra tokens.
+              <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to launch · routing costs 0 extra tokens · live progress opens in Work.
             </span>
             <div className="modal__buttons">
               <button type="button" className="btn btn--ghost" onClick={onClose} disabled={submitting}>

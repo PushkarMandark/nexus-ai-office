@@ -257,10 +257,65 @@ function autoSequencesForDir(project, dir, files, dirRel, dirName, parentName) {
   return results;
 }
 
-/** 3D models to turn around in the studio. Reduced copies and collision shapes are engine detail, not things to review. */
+const TEXTURE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const TEXTURE_ROLES = [
+  ['albedo', /^(.*?)[_\- ]?(?:basecolor|base_color|albedo|diffuse|color|col)$/i],
+  ['metallicSmoothness', /^(.*?)[_\- ]?(?:metallicsmoothness|metallic_smoothness|metallicroughness|metalrough|orm|ms)$/i],
+  ['normal', /^(.*?)[_\- ]?(?:normal|nrm|n)$/i],
+  ['ao', /^(.*?)[_\- ]?(?:ambientocclusion|occlusion|ao)$/i],
+  ['roughness', /^(.*?)[_\- ]?(?:roughness|rough)$/i],
+  ['metallic', /^(.*?)[_\- ]?(?:metallic|metal)$/i],
+  ['emissive', /^(.*?)[_\- ]?(?:emissive|emission)$/i],
+];
+
+/**
+ * FBX files keep their materials but not their pictures: find the PBR texture set that sits beside the
+ * model (same folder or a Textures/ folder), grouped by material prefix (e.g. Andhaka_Albedo + Hands_Albedo).
+ */
+function discoverModelTextures(project, dir, name) {
+  if (!/\.fbx$/i.test(name)) return [];
+  const folders = [dir];
+  try {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() && /^textures?$/i.test(entry.name)) folders.push(path.join(dir, entry.name));
+    }
+  } catch {
+    /* folder vanished mid-scan */
+  }
+  const sets = new Map();
+  for (const folder of folders) {
+    let files = [];
+    try {
+      files = fs.readdirSync(folder);
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      const ext = path.extname(file).toLowerCase();
+      if (!TEXTURE_EXT.has(ext)) continue;
+      const stem = path.basename(file, path.extname(file));
+      for (const [role, re] of TEXTURE_ROLES) {
+        const match = stem.match(re);
+        if (!match) continue;
+        const prefix = String(match[1] || '').replace(/[_\- ]+$/, '').trim();
+        const key = prefix.toLowerCase() || '__default__';
+        const set = sets.get(key) || { prefix: prefix || 'Default' };
+        if (!set[role]) {
+          const rel = path.posix.join(toPosix(path.relative(project.folder, folder)), file);
+          set[role] = assetUrl(project.id, rel);
+        }
+        sets.set(key, set);
+        break;
+      }
+    }
+  }
+  return [...sets.values()];
+}
+
+/** 3D models to turn around in the studio. Reduced copies, rig-only references and collision shapes are engine detail. */
 function modelsForDir(project, dir, files, dirRel) {
   return files
-    .filter((f) => isModel(f) && !/(_LOD[1-9]|_Collision)\.\w+$/i.test(f))
+    .filter((f) => isModel(f) && !/(_LOD[1-9]|_Collision|_RigOnly)\.\w+$/i.test(f))
     .sort(naturalCompare)
     .map((name) => {
       const rel = dirRel === '.' ? name : path.posix.join(dirRel, name);
@@ -271,6 +326,7 @@ function modelsForDir(project, dir, files, dirRel) {
       } catch {
         /* removed while scanning */
       }
+      const textures = discoverModelTextures(project, dir, name);
       return {
         id: `model-${slugify(rel)}`,
         title: path.parse(name).name.replace(/[_-]+/g, ' ').trim(),
@@ -279,7 +335,7 @@ function modelsForDir(project, dir, files, dirRel) {
         source: 'auto',
         frames: [],
         video: null,
-        model: { src: assetUrl(project.id, rel), name, bytes },
+        model: { src: assetUrl(project.id, rel), name, bytes, ...(textures.length ? { textures } : {}) },
         updatedAt: changedAt(abs),
       };
     });
@@ -305,7 +361,7 @@ export function scanProjectFrames(project) {
   };
 
   const walk = (dir, depth) => {
-    if (depth > 5 || visited > 900 || (sequences.length >= 80 && models.length >= 48)) return;
+    if (depth > 8 || visited > 1800 || (sequences.length >= 80 && models.length >= 120)) return;
     visited += 1;
     let entries;
     try {
@@ -324,7 +380,7 @@ export function scanProjectFrames(project) {
       }
     }
 
-    if (models.length < 48) models.push(...modelsForDir(project, dir, files, toPosix(path.relative(project.folder, dir)) || '.'));
+    if (models.length < 120) models.push(...modelsForDir(project, dir, files, toPosix(path.relative(project.folder, dir)) || '.'));
 
     let handledByManifest = false;
     for (const name of MANIFEST_NAMES) {
@@ -367,5 +423,5 @@ export function scanProjectFrames(project) {
     return a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' });
   });
   models.sort((a, b) => a.dir.localeCompare(b.dir) || naturalCompare(a.title, b.title));
-  return [...sequences, ...models.slice(0, 48)];
+  return [...sequences, ...models.slice(0, 120)];
 }

@@ -600,6 +600,7 @@ export function FrameStudio({ open, startId, project, team, busyIds, version, on
               >
                 <ModelStage
                   key={`${activeSeq.id}-${activeSeq.updatedAt}`} src={activeSeq.model.src} name={activeSeq.model.name}
+                  textures={activeSeq.model.textures}
                   marking={marking}
                   pins={pins}
                   onPin={(p) => setPins((prev) => (prev.length < 12 ? [...prev, { ...p, key: pinKey.current++ }] : prev))}

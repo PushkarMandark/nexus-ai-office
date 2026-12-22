@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { IssueMark } from '../types';
+import type { IssueMark, ModelTextureSet } from '../types';
 
 type Loaded = {
   root: THREE.Object3D;
@@ -24,13 +24,187 @@ type Loaded = {
   facts: { triangles: number; bones: number; materials: number; size: THREE.Vector3 };
 };
 
-async function load(src: string, name: string): Promise<Loaded> {
+type LoadedTextureSet = {
+  prefix: string;
+  key: string;
+  albedo?: THREE.Texture;
+  normal?: THREE.Texture;
+  ao?: THREE.Texture;
+  /** Packed roughness (G) + metalness (B) built from a URP MetallicSmoothness map (R=metal, A=smooth). */
+  packed?: THREE.Texture;
+  emissive?: THREE.Texture;
+};
+
+const normalizeKey = (v: unknown) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const CLAY_COLORS = ['#a89786', '#8f9aa6', '#b08d74', '#7f9488', '#9b8aa6', '#b09a8a'];
+function clayColor(seed: string) {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return CLAY_COLORS[h % CLAY_COLORS.length];
+}
+
+function loadImageElement(url: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not load texture'));
+    img.src = url;
+  });
+}
+
+/** URP packs metalness in R and smoothness in A; Three reads roughness from G and metalness from B. */
+async function packMetallicSmoothness(url: string): Promise<THREE.Texture | null> {
+  const img = await loadImageElement(url);
+  const w0 = img.naturalWidth || 1;
+  const h0 = img.naturalHeight || 1;
+  const scale = Math.min(1, 1024 / Math.max(w0, h0));
+  const w = Math.max(1, Math.round(w0 * scale));
+  const h = Math.max(1, Math.round(h0 * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, w, h);
+  const pixels = ctx.getImageData(0, 0, w, h);
+  const d = pixels.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const metal = d[i];
+    const smooth = d[i + 3];
+    d[i] = 255;
+    d[i + 1] = 255 - smooth;
+    d[i + 2] = metal;
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+async function loadTextureSets(sets: ModelTextureSet[]): Promise<LoadedTextureSet[]> {
+  const loader = new THREE.TextureLoader();
+  const loadOne = async (url: string | undefined, srgb: boolean) => {
+    if (!url) return undefined;
+    try {
+      const tex = await loader.loadAsync(url);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      return tex;
+    } catch {
+      return undefined;
+    }
+  };
+  return Promise.all(
+    sets.map(async (set) => {
+      const [albedo, normal, ao, emissive, roughness, metallic, packed] = await Promise.all([
+        loadOne(set.albedo, true),
+        loadOne(set.normal, false),
+        loadOne(set.ao, false),
+        loadOne(set.emissive, true),
+        loadOne(set.roughness, false),
+        loadOne(set.metallic, false),
+        set.metallicSmoothness ? packMetallicSmoothness(set.metallicSmoothness).catch(() => null) : Promise.resolve(null),
+      ]);
+      return {
+        prefix: set.prefix || '',
+        key: normalizeKey(set.prefix || ''),
+        albedo,
+        normal,
+        ao,
+        emissive,
+        packed: packed || undefined,
+        ...(roughness ? { roughness } : {}),
+        ...(metallic ? { metallic } : {}),
+      } as LoadedTextureSet;
+    })
+  );
+}
+
+function pickTextureSet(sets: LoadedTextureSet[], mesh: THREE.Mesh, material: THREE.Material) {
+  if (!sets.length) return null;
+  const matName = normalizeKey(material.name);
+  if (matName) {
+    const byMaterial = sets.find((set) => set.key && (matName.includes(set.key) || set.key.includes(matName)));
+    if (byMaterial) return byMaterial;
+  }
+  const meshNames = [mesh.name, mesh.parent?.name].filter(Boolean).map(normalizeKey).filter(Boolean);
+  for (const set of sets) {
+    if (!set.key) continue;
+    if (meshNames.some((n) => n.includes(set.key) || set.key.includes(n))) return set;
+  }
+  return sets.find((s) => s.albedo) || sets[0];
+}
+
+/**
+ * FBX materials point at textures on the artist's old machine, so they arrive black or untextured here.
+ * Build clean PBR materials from the texture set found next to the file, and give a rig-only mesh a
+ * readable clay colour instead of an all-black silhouette.
+ */
+function dressFbxMaterials(root: THREE.Object3D, sets: LoadedTextureSet[]) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const wasArray = Array.isArray(mesh.material);
+    const oldMats = [mesh.material].flat();
+    const next = oldMats.map((oldMat) => {
+      const old = oldMat as THREE.MeshPhongMaterial;
+      const set = pickTextureSet(sets, mesh, oldMat);
+      const oldMap = old.map && old.map.image ? old.map : null;
+      const oldNormal = old.normalMap && old.normalMap.image ? old.normalMap : null;
+      const map = set?.albedo || oldMap;
+      const color = new THREE.Color();
+      if (map) color.set('#ffffff');
+      else {
+        const lum = old.color ? old.color.r * 0.299 + old.color.g * 0.587 + old.color.b * 0.114 : 0;
+        if (old.color && lum > 0.035) color.copy(old.color);
+        else color.set(clayColor(`${old.name || ''} ${mesh.name || ''}`));
+      }
+      const mat = new THREE.MeshStandardMaterial({
+        name: old.name || mesh.name || '',
+        color,
+        map,
+        normalMap: set?.normal || oldNormal,
+        aoMap: set?.ao || null,
+        roughnessMap: set?.packed || null,
+        metalnessMap: set?.packed || null,
+        roughness: set?.packed ? 1 : 0.62,
+        metalness: set?.packed ? 1 : 0.06,
+        // FBXLoader often leaves emissive at white with no emissive map to match, which washes the whole model out.
+        emissive: set?.emissive ? new THREE.Color('#ffffff') : old.emissiveMap ? (old.emissive instanceof THREE.Color ? old.emissive.clone() : new THREE.Color('#000000')) : new THREE.Color(0x000000),
+        emissiveMap: set?.emissive || old.emissiveMap || null,
+        aoMapIntensity: 0.85,
+        envMapIntensity: 0.9,
+        side: old.side ?? THREE.FrontSide,
+        transparent: old.transparent ?? false,
+        opacity: old.opacity ?? 1,
+        alphaTest: old.alphaTest ?? 0,
+        depthWrite: old.depthWrite ?? true,
+      });
+      if (mat.aoMap) {
+        const uv = mesh.geometry?.attributes?.uv;
+        if (uv && !mesh.geometry.attributes.uv1) mesh.geometry.setAttribute('uv1', uv);
+      }
+      old.dispose();
+      return mat;
+    });
+    mesh.material = wasArray ? next : next[0];
+  });
+}
+
+async function load(src: string, name: string, textures?: ModelTextureSet[]): Promise<Loaded> {
   const fbx = /\.fbx$/i.test(name);
   let root: THREE.Object3D;
   let clips: THREE.AnimationClip[];
   if (fbx) {
     root = await new FBXLoader().loadAsync(src);
     clips = root.animations;
+    const textureSets = await loadTextureSets(textures || []);
+    dressFbxMaterials(root, textureSets);
   } else {
     const gltf = await new GLTFLoader().loadAsync(src);
     root = gltf.scene;
@@ -260,6 +434,8 @@ function Capture({ into }: { into: MutableRefObject<(() => string | null) | null
 type ModelStageProps = {
   src: string;
   name: string;
+  /** PBR textures found beside an FBX file (albedo, normal, AO, metallic/smoothness). */
+  textures?: ModelTextureSet[];
   /** Clicks on the model place a mark instead of doing nothing. */
   marking: boolean;
   pins: Pin[];
@@ -272,7 +448,7 @@ type ModelStageProps = {
   extra?: ReactNode;
 };
 
-export default function ModelStage({ src, name, marking, pins, onPin, capture, moment, escape, extra }: ModelStageProps) {
+export default function ModelStage({ src, name, textures, marking, pins, onPin, capture, moment, escape, extra }: ModelStageProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState('');
   const [clipIndex, setClipIndex] = useState(0);
@@ -285,6 +461,12 @@ export default function ModelStage({ src, name, marking, pins, onPin, capture, m
   const scrub = useRef<HTMLInputElement>(null);
   const counter = useRef<HTMLSpanElement>(null);
   const invalidate = useRef<() => void>(() => {});
+  const texturesRef = useRef(textures);
+  texturesRef.current = textures;
+  const textureKey = useMemo(
+    () => (textures || []).map((t) => `${t.prefix || ''}:${t.albedo || ''}:${t.normal || ''}:${t.ao || ''}:${t.metallicSmoothness || ''}`).join(';'),
+    [textures]
+  );
 
   useEffect(() => {
     let gone = false;
@@ -292,7 +474,7 @@ export default function ModelStage({ src, name, marking, pins, onPin, capture, m
     setLoaded(null);
     setError('');
     setClipIndex(0);
-    load(src, name)
+    load(src, name, texturesRef.current)
       .then((l) => {
         if (gone) return dispose(l.root);
         mine = l;
@@ -309,7 +491,7 @@ export default function ModelStage({ src, name, marking, pins, onPin, capture, m
         dispose(mine.root);
       }
     };
-  }, [src, name]);
+  }, [src, name, textureKey]);
 
   const clip = loaded?.clips[clipIndex];
   const action = useMemo(() => (loaded && clip ? loaded.mixer.clipAction(clip) : null), [loaded, clip]);

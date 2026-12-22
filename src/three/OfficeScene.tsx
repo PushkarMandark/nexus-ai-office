@@ -36,6 +36,8 @@ type OfficeSceneProps = {
   showOverlays: boolean;
   autoRotate: boolean;
   lightsOff: boolean;
+  /** Agents who must stay at their desk for an active goal (lead, checker, queued task owners). */
+  reservedIds?: string[];
   onSelectAgent: (agentId: string) => void;
   onOpenApproval: (agentId: string) => void;
 };
@@ -293,6 +295,7 @@ export function OfficeScene({
   showOverlays,
   autoRotate,
   lightsOff,
+  reservedIds,
   onSelectAgent,
   onOpenApproval,
 }: OfficeSceneProps) {
@@ -319,8 +322,9 @@ export function OfficeScene({
 
   /* ---------- Idle breaks: water, tea from the vending machine, lunch, nap ---------- */
   const projectId = project?.id ?? null;
-  const liveRef = useRef({ projectId, team, states, runs, ghostIds, extraRows });
-  liveRef.current = { projectId, team, states, runs, ghostIds, extraRows };
+  const reservedSet = useMemo(() => new Set(reservedIds || []), [reservedIds]);
+  const liveRef = useRef({ projectId, team, states, runs, ghostIds, extraRows, reservedSet });
+  liveRef.current = { projectId, team, states, runs, ghostIds, extraRows, reservedSet };
   const breaksRef = useRef<Record<string, BreakState>>({});
   const [breaks, setBreaks] = useState<Record<string, BreakState>>({});
   const nextBreakAtRef = useRef<Record<string, number>>({});
@@ -334,7 +338,13 @@ export function OfficeScene({
 
   const agentBusy = useCallback((id: string) => {
     const l = liveRef.current;
-    return Boolean(l.runs[id] || l.states[id]?.status === 'working' || l.ghostIds.has(id) || l.states[id]?.approval?.status === 'pending');
+    return Boolean(
+      l.runs[id] ||
+        l.states[id]?.status === 'working' ||
+        l.ghostIds.has(id) ||
+        l.states[id]?.approval?.status === 'pending' ||
+        l.reservedSet.has(id)
+    );
   }, []);
 
   const startBreakFor = useCallback(
@@ -382,13 +392,13 @@ export function OfficeScene({
     const next = { ...current };
     for (const id of Object.keys(next)) {
       const agent = teamMap[id];
-      if (!agent || ghostIds.has(id) || runs[id] || states[id]?.status === 'working' || states[id]?.approval?.status === 'pending') {
+      if (!agent || ghostIds.has(id) || runs[id] || states[id]?.status === 'working' || states[id]?.approval?.status === 'pending' || reservedSet.has(id)) {
         delete next[id];
         changed = true;
       }
     }
     if (changed) commitBreaks(next);
-  }, [teamMap, ghostIds, runs, states, commitBreaks]);
+  }, [teamMap, ghostIds, runs, states, reservedSet, commitBreaks]);
 
   // Scheduler: idle agents wander off to the break corner every so often (pure UI, zero tokens).
   useEffect(() => {
@@ -418,7 +428,7 @@ export function OfficeScene({
       const spots = breakSpotsFor(l.extraRows);
       l.team.forEach((agent, index) => {
         const st = l.states[agent.id];
-        if (next[agent.id] || l.ghostIds.has(agent.id) || l.runs[agent.id] || st?.status === 'working' || st?.approval?.status === 'pending') return;
+        if (next[agent.id] || l.ghostIds.has(agent.id) || l.runs[agent.id] || st?.status === 'working' || st?.approval?.status === 'pending' || l.reservedSet.has(agent.id)) return;
         const due = nextBreakAtRef.current[agent.id];
         if (due == null) {
           // Stagger the first breaks so the office comes alive gradually.

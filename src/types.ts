@@ -77,7 +77,7 @@ export interface RelayInfo {
 export interface QueuedTask {
   id: string;
   ts: string;
-  params: { message: string; kind?: string };
+  params: { message: string; kind?: string; display?: string };
 }
 
 /** Work either starts now or joins the agent's queue. */
@@ -175,6 +175,12 @@ export interface ActiveRun {
   provider: string;
   userMessageId: string;
   kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal' | 'gate' | 'approval';
+  /** Short human label for what this run is doing (task text, relay task, goal step). */
+  taskLabel?: string;
+  /** The agent who asked for this run, for relays and replies. */
+  fromAgentName?: string | null;
+  /** For goal runs: lead | work task id | verify. */
+  goalStep?: string | null;
   relayDepth?: number;
   relayBudgetRemaining?: number;
 }
@@ -344,6 +350,17 @@ export interface IssueMark {
   frame?: number | null;
 }
 
+export interface ModelTextureSet {
+  prefix?: string;
+  albedo?: string;
+  normal?: string;
+  ao?: string;
+  metallicSmoothness?: string;
+  roughness?: string;
+  metallic?: string;
+  emissive?: string;
+}
+
 export interface FrameSequence {
   id: string;
   title: string;
@@ -353,7 +370,7 @@ export interface FrameSequence {
   source: 'manifest' | 'auto';
   frames: FrameItem[];
   video?: { src: string; name: string; poster?: string; audio?: boolean } | null;
-  model?: { src: string; name: string; bytes: number } | null;
+  model?: { src: string; name: string; bytes: number; textures?: ModelTextureSet[] } | null;
   /** When the video or model file last changed (ms). */
   updatedAt?: number;
 }
