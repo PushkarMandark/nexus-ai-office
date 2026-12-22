@@ -1,0 +1,406 @@
+/**
+ * Goal mode: the whole office works as one team until the founder's goal is reached.
+ *
+ *   lead plans ──► teammates work in parallel ──► lead reviews ──► … ──► a teammate verifies ──► reached
+ *        ▲                                            │                        │ not yet
+ *        └────────────────────────────────────────────┴────────────────────────┘
+ *
+ * The lead alone decides who does what, and answers in a small JSON block this module reads. The lead
+ * cannot declare victory: somebody else has to check every criterion in the workspace first.
+ *
+ * Work goes on without the founder, and so does the bill. It therefore pauses and asks when it stops
+ * making progress (STALL_ROUNDS), when the lead needs an answer, when the lead's runs keep failing,
+ * or after MAX_ROUNDS; "Continue" carries on from the same place.
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HttpError, agentOf, teamOf } from './projects.mjs';
+import { recordFinishedRun } from './performance.mjs';
+import { emitPerformance, emitToProject, getActiveRun, startAgentRun, stopAgentRun } from './runs.mjs';
+
+const MAX_ROUNDS = Math.max(1, Number(process.env.NEXUS_GOAL_MAX_ROUNDS || 25));
+const STALL_ROUNDS = 4;
+const MAX_TASKS_PER_ROUND = 12;
+const RETRY_MS = (process.env.NEXUS_GOAL_RETRY_MS || '60000,300000,900000').split(',').map(Number);
+const BLOCK_RE = /\[\[nexus-goal\]\]([\s\S]*?)(?:\[\[\/nexus-goal\]\]|$)/g;
+
+const goals = new Map(); // project id → goal or null
+const retryTimers = new Map();
+const fileOf = (project) => path.join(project.folder, '.nexus', 'goal.json');
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}\n…[clipped, see the workspace for the rest]` : text);
+
+/* ------------------------------------ storage ------------------------------------ */
+
+export function getGoal(project) {
+  if (!goals.has(project.id)) {
+    let goal = null;
+    try {
+      goal = JSON.parse(fs.readFileSync(fileOf(project), 'utf8'));
+    } catch {
+      /* no goal yet */
+    }
+    if (goal) {
+      // Nothing survives a restart mid-run: hand interrupted work out again.
+      goal.leadRunId = null;
+      for (const t of goal.tasks) if (t.status === 'running') Object.assign(t, { status: 'queued', runId: null });
+    }
+    goals.set(project.id, goal);
+  }
+  return goals.get(project.id);
+}
+
+function commit(project, goal) {
+  goals.set(project.id, goal);
+  const file = fileOf(project);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(goal, null, 2), 'utf8');
+  fs.renameSync(`${file}.tmp`, file);
+  emitToProject(project.id, { type: 'goal', goal });
+}
+
+export function forgetGoal(projectId) {
+  clearTimeout(retryTimers.get(projectId));
+  retryTimers.delete(projectId);
+  goals.delete(projectId);
+}
+
+const log = (goal, text) => {
+  goal.log.push({ ts: new Date().toISOString(), text });
+  if (goal.log.length > 200) goal.log.splice(0, goal.log.length - 200);
+};
+
+/* ------------------------------------ prompts ------------------------------------ */
+
+const LEAD_FORMAT = `End your reply with exactly one block in this format (valid JSON):
+[[nexus-goal]]
+{"status": "continue", "summary": "one or two sentences for the founder",
+ "criteria": [{"text": "a checkable result", "met": false}],
+ "tasks": [{"to": "teammate-id", "task": "self-contained instruction: what to do, which files, what done looks like"}]}
+[[/nexus-goal]]
+status is "continue" (give tasks), "reached" (every criterion is met; no tasks) or "blocked" (only the founder can decide something; add "question").`;
+
+const LEAD_RULES = `You lead the whole office on this goal until it is reached. The office is one team:
+- Everybody whose skills help gets a task each round. Tasks of one round run at the same time in the same folder, so give people different files; put work that depends on other work in a later round.
+- Set 3 to 8 criteria that somebody else can check in the workspace. Keep their wording from round to round. Mark one as met only when you have seen the proof, not because a teammate says so.
+- Look at the real files and run the real checks before you judge. If something failed, change the approach instead of repeating it.
+- Do not use [[nexus-relay]] and do not ask the founder unless you truly cannot go on.`;
+
+function leadMessage(project, goal) {
+  const team = teamOf(project).map((a) => `- ${a.id}: ${a.name}, ${a.role}${a.id === goal.leadId ? ' (you)' : ''}`).join('\n');
+  const parts = [`# Team goal\n${goal.text}`, LEAD_RULES, `# Team (use these ids)\n${team}`];
+  if (goal.criteria.length) parts.push(`# Criteria so far\n${goal.criteria.map((c) => `- [${c.met ? 'x' : ' '}] ${c.text}`).join('\n')}`);
+  const last = goal.tasks.filter((t) => t.round === goal.round);
+  if (last.length) {
+    parts.push(
+      `# Results of round ${goal.round}\n${last
+        .map((t) => `## ${agentOf(project, t.to)?.name || t.to}: ${t.status === 'done' ? 'finished' : 'FAILED'}\nTask: ${clip(t.task, 400)}\nResult: ${clip(t.result || '', 2500)}`)
+        .join('\n\n')}`
+    );
+  }
+  if (goal.verdict) parts.push(`# An independent check says the goal is not reached yet\n${clip(goal.verdict, 4000)}`);
+  if (goal.guidance.length) parts.push(`# From the founder\n${goal.guidance.slice(-8).map((g) => `- ${g}`).join('\n')}`);
+  if (goal.badReply) parts.push('Your previous reply had no readable [[nexus-goal]] block. Please include it this time.');
+  parts.push(goal.criteria.length ? 'Review where the team stands, then decide the next round.' : 'Look at the workspace, set the criteria, then plan the first round.', LEAD_FORMAT);
+  return parts.join('\n\n');
+}
+
+const verifyMessage = (goal) => `# Independent check of a team goal
+The team says this goal is reached. You did not lead it, and your job is to find out whether that is true.
+
+Goal:
+${goal.text}
+${goal.guidance.length ? `\nAdded by the founder:\n${goal.guidance.map((g) => `- ${g}`).join('\n')}\n` : ''}
+Criteria:
+${goal.criteria.map((c) => `- ${c.text}`).join('\n')}
+
+Check each criterion yourself in the workspace: open the files, run the build, the tests or the app. Do not fix anything and do not trust summaries. Also say so if the criteria are met but the goal itself is not.
+
+End your reply with exactly one block (valid JSON):
+[[nexus-goal]]
+{"status": "reached", "summary": "what you checked", "criteria": [{"text": "same wording as above", "met": true}]}
+[[/nexus-goal]]
+Use "continue" instead of "reached" if anything is missing, and explain what in the summary.`;
+
+export function parseGoalBlock(text) {
+  const blocks = [...String(text).matchAll(BLOCK_RE)];
+  if (!blocks.length) return null;
+  const raw = blocks.at(-1)[1];
+  let data;
+  try {
+    data = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+  } catch {
+    return null;
+  }
+  if (!['continue', 'reached', 'blocked'].includes(data?.status)) return null;
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+  return {
+    status: data.status,
+    summary: String(data.summary || '').trim().slice(0, 1200),
+    question: String(data.question || '').trim().slice(0, 1200),
+    criteria: list(data.criteria)
+      .map((c) => ({ text: String(c.text || '').trim().slice(0, 300), met: c.met === true }))
+      .filter((c) => c.text)
+      .slice(0, 12),
+    tasks: list(data.tasks)
+      .map((t) => ({ to: String(t.to || '').trim(), task: String(t.task || '').trim().slice(0, 6000) }))
+      .filter((t) => t.task)
+      .slice(0, MAX_TASKS_PER_ROUND),
+  };
+}
+
+/* ------------------------------------- engine ------------------------------------- */
+
+function pause(goal, reason) {
+  goal.status = 'paused';
+  goal.pausedReason = reason;
+  log(goal, `Paused: ${reason}`);
+}
+
+/** Start whatever can start now. Safe to call at any time; busy agents and lanes are simply tried again later. */
+export function pumpGoal(project) {
+  const goal = getGoal(project);
+  if (!goal || goal.status !== 'active' || retryTimers.has(project.id)) return;
+  let changed = false;
+
+  const start = (agentId, message, step, display) => {
+    if (getActiveRun(project.id, agentId)) return null; // busy with something else; its finish pumps again
+    try {
+      return startAgentRun(project, agentId, { message, display, kind: 'goal', goal: { id: goal.id, step } }).run.runId;
+    } catch (err) {
+      if (err.status === 409 || err.status === 429) return null; // no free lane right now
+      throw err;
+    }
+  };
+
+  try {
+    if (goal.phase === 'work') {
+      for (const t of goal.tasks.filter((x) => x.status === 'queued')) {
+        const agent = agentOf(project, t.to);
+        if (!agent) {
+          Object.assign(t, { status: 'failed', result: 'This person is not on the team.' });
+          changed = true;
+          continue;
+        }
+        const runId = start(t.to, `# Your part of the team goal\nGoal: ${clip(goal.text, 1500)}\n\n${t.task}\n\nTeammates are working in the same folder at the same time, so stay within your part. Do not use [[nexus-relay]]. Check your result, then report briefly what you changed, how you checked it, and what is still open.`, t.id, t.task);
+        if (runId) {
+          Object.assign(t, { status: 'running', runId });
+          if (!goal.contributors.includes(t.to)) goal.contributors.push(t.to);
+          changed = true;
+        }
+      }
+      if (!goal.tasks.some((t) => t.status === 'queued' || t.status === 'running')) {
+        goal.phase = 'lead';
+        changed = true;
+      }
+    }
+    if (goal.phase !== 'work' && !goal.leadRunId) {
+      if (!agentOf(project, goal.leadId)) goal.leadId = teamOf(project)[0]?.id;
+      if (goal.phase === 'verify') {
+        const team = teamOf(project).filter((a) => a.id !== goal.leadId);
+        const checker = team.find((a) => a.id === 'qa') || team[0];
+        goal.checkerId = checker?.id || goal.leadId;
+        goal.leadRunId = start(goal.checkerId, verifyMessage(goal), 'verify', `Check whether this goal is really reached:\n\n${goal.text}`);
+      } else {
+        goal.leadRunId = start(goal.leadId, leadMessage(project, goal), 'lead', goal.round ? `Review round ${goal.round} of the team goal and decide what is next.` : `Plan the first round for this team goal:\n\n${goal.text}`);
+      }
+      changed ||= Boolean(goal.leadRunId);
+    }
+  } catch (err) {
+    pause(goal, err.message);
+    changed = true;
+  }
+  if (changed) commit(project, goal);
+}
+
+function onLeadReply(project, goal, reply) {
+  const metBefore = goal.criteria.filter((c) => c.met).length;
+  goal.fails = 0;
+  goal.badReply = false;
+  goal.verdict = null;
+  goal.summary = reply.summary || goal.summary;
+  if (reply.criteria.length) goal.criteria = reply.criteria;
+  log(goal, goal.summary);
+  if (reply.status === 'blocked') return pause(goal, reply.question || reply.summary || 'The lead needs a decision from you.');
+  if (reply.status === 'reached' && goal.criteria.length && goal.criteria.every((c) => c.met)) {
+    goal.phase = 'verify';
+    return undefined;
+  }
+  if (!reply.tasks.length) {
+    goal.badReply = true;
+    return countFailure(project, goal, 'The lead gave the team nothing to do.');
+  }
+  goal.stalled = goal.criteria.filter((c) => c.met).length > metBefore ? 0 : goal.stalled + 1;
+  goal.round += 1;
+  goal.roundsLeft -= 1;
+  goal.tasks.push(...reply.tasks.map((t) => ({ id: `t_${crypto.randomBytes(4).toString('hex')}`, ...t, round: goal.round, status: 'queued', runId: null, result: '' })));
+  goal.phase = 'work';
+  if (goal.stalled > STALL_ROUNDS) return pause(goal, `No further criterion was met in the last ${STALL_ROUNDS} rounds. Add guidance or continue.`);
+  if (goal.roundsLeft < 0) return pause(goal, `The team has worked ${goal.round - 1} rounds. Continue if you want them to go on.`);
+  return undefined;
+}
+
+/** The lead or the checker failed: try again later (rate limits, a dropped connection), then ask. */
+function countFailure(project, goal, why) {
+  goal.fails += 1;
+  const wait = RETRY_MS[goal.fails - 1];
+  if (wait === undefined) {
+    goal.fails = 0;
+    pause(goal, why);
+    return;
+  }
+  log(goal, `${why} Trying again.`);
+  // An unreadable reply can be asked for again at once.
+  const timer = setTimeout(() => {
+    retryTimers.delete(project.id);
+    pumpGoal(project);
+  }, goal.badReply ? 0 : wait);
+  timer.unref?.();
+  retryTimers.set(project.id, timer);
+}
+
+function reached(project, goal, message) {
+  goal.status = 'reached';
+  goal.reachedAt = new Date().toISOString();
+  log(goal, 'Goal reached and checked.');
+  const lines = goal.criteria.map((c) => `- ✓ ${c.text}`).join('\n');
+  const checker = agentOf(project, goal.checkerId)?.firstName || 'A teammate';
+  recordFinishedRun(
+    project,
+    { runId: goal.id, agentId: goal.leadId, kind: 'goal', task: goal.text, team: [...new Set([goal.leadId, ...goal.contributors])] },
+    {
+      status: 'done',
+      ts: goal.reachedAt,
+      durationMs: Date.now() - Date.parse(goal.startedAt),
+      content: `## Goal reached after ${goal.round} round${goal.round === 1 ? '' : 's'}\n\n${goal.summary}\n\n${lines}\n\n### ${checker}’s check\n\n${message.content}`,
+    }
+  );
+  emitPerformance(project);
+}
+
+/** Called for every finished run in the office, also those that have nothing to do with a goal. The caller pumps. */
+export function onRunFinished(project, run, message, rawContent) {
+  const goal = getGoal(project);
+  if (goal && run.goal?.id === goal.id) {
+    const task = goal.tasks.find((t) => t.runId === run.runId);
+    const done = message.status === 'done';
+    if (task) {
+      Object.assign(task, { status: done ? 'done' : 'failed', runId: null, result: clip(message.content, 6000) });
+      commit(project, goal);
+    } else if (goal.leadRunId === run.runId) {
+      goal.leadRunId = null;
+      if (goal.status === 'active') {
+        const reply = done ? parseGoalBlock(rawContent) : null;
+        const who = agentOf(project, run.agentId)?.firstName || 'The lead';
+        if (message.status === 'stopped') pause(goal, `You stopped ${who}.`);
+        else if (!reply) {
+          goal.badReply = done;
+          countFailure(project, goal, done ? `${who}'s reply could not be read.` : `${who}'s run failed.`);
+        } else if (goal.phase === 'verify') {
+          goal.fails = 0;
+          goal.badReply = false;
+          if (reply.status === 'reached' && reply.criteria.every((c) => c.met)) reached(project, goal, message);
+          else {
+            goal.verdict = message.content;
+            const open = new Set(reply.criteria.filter((c) => !c.met).map((c) => c.text));
+            for (const c of goal.criteria) if (open.has(c.text)) c.met = false;
+            goal.phase = 'lead';
+            log(goal, `${who} checked: not reached yet. ${reply.summary}`);
+          }
+        } else onLeadReply(project, goal, reply);
+      }
+      commit(project, goal);
+    }
+  }
+}
+
+/* ----------------------------------- founder's controls ----------------------------------- */
+
+export function startGoal(project, { text, leadAgentId }) {
+  const current = getGoal(project);
+  if (current && (current.status === 'active' || current.status === 'paused')) {
+    throw new HttpError(409, 'The team already has a goal. Stop it before you give a new one.');
+  }
+  const goalText = String(text ?? '').trim();
+  if (goalText.length < 8) throw new HttpError(400, 'Describe the goal: what should be true when the team is finished?');
+  if (goalText.length > 8000) throw new HttpError(400, 'Keep the goal under 8,000 characters.');
+  const lead = agentOf(project, leadAgentId) || agentOf(project, 'pm') || teamOf(project)[0];
+  if (!lead) throw new HttpError(409, 'There is nobody on the team.');
+  forgetGoal(project.id);
+  const goal = {
+    id: `goal_${crypto.randomBytes(5).toString('hex')}`,
+    text: goalText,
+    leadId: lead.id,
+    checkerId: null,
+    status: 'active',
+    phase: 'lead',
+    pausedReason: null,
+    startedAt: new Date().toISOString(),
+    reachedAt: null,
+    round: 0,
+    roundsLeft: MAX_ROUNDS,
+    stalled: 0,
+    fails: 0,
+    badReply: false,
+    leadRunId: null,
+    summary: '',
+    verdict: null,
+    criteria: [],
+    tasks: [],
+    guidance: [],
+    contributors: [],
+    log: [],
+  };
+  log(goal, 'Goal given to the team.');
+  commit(project, goal);
+  pumpGoal(project);
+  return getGoal(project);
+}
+
+function resume(project, goal, note) {
+  if (note) {
+    goal.guidance.push(note);
+    log(goal, `You: ${note}`);
+  }
+  Object.assign(goal, { status: 'active', pausedReason: null, stalled: 0, fails: 0, roundsLeft: Math.max(goal.roundsLeft, 0) || MAX_ROUNDS });
+}
+
+export function controlGoal(project, { action, note }) {
+  const goal = getGoal(project);
+  const text = String(note ?? '').trim().slice(0, 4000);
+  if (!goal || !['active', 'paused'].includes(goal.status)) throw new HttpError(409, 'There is no goal under way.');
+  if (action === 'note') {
+    if (!text) throw new HttpError(400, 'Write your guidance first.');
+    goal.guidance.push(text);
+    log(goal, `You: ${text}`);
+  } else if (action === 'pause') {
+    if (goal.status === 'active') pause(goal, 'You paused the team. Runs already under way finish.');
+  } else if (action === 'resume') {
+    resume(project, goal, text);
+  } else if (action === 'stop') {
+    goal.status = 'stopped';
+    log(goal, 'You stopped the goal.');
+  } else throw new HttpError(400, 'Unknown action.');
+  clearTimeout(retryTimers.get(project.id));
+  retryTimers.delete(project.id);
+  commit(project, goal);
+  if (action === 'stop') {
+    for (const a of teamOf(project)) if (getActiveRun(project.id, a.id)?.goal?.id === goal.id) stopAgentRun(project.id, a.id);
+  }
+  pumpGoal(project);
+  return getGoal(project);
+}
+
+/** Feedback on a reached goal said "not correct": the same goal goes on, with that feedback. Returns its id. */
+export function reopenGoal(project, goalId, comment) {
+  const goal = getGoal(project);
+  if (goal?.id !== goalId) throw new HttpError(409, 'The team has moved on to another goal, so this one can’t be sent back.');
+  if (goal.status === 'reached') {
+    goal.phase = 'lead';
+    for (const c of goal.criteria) c.met = false;
+  }
+  resume(project, goal, comment);
+  commit(project, goal);
+  setImmediate(() => pumpGoal(project));
+  return goal.id;
+}

@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import { Books, Plant } from './Decor';
 import { OFFICE, officeMetrics } from './layout';
+import { StaticBatch } from './StaticBatch';
+import { FestoonLights, FrontZones, OfficeZones } from './Zones';
 import {
   makeCoffeeNeonTexture,
   makeNeonTexture,
@@ -363,7 +365,7 @@ export function OfficeRoom({ extraRows = 0 }: { extraRows?: number }) {
   const groundTex = useMemo(() => makeSoftShadowTexture(), []);
 
   return (
-    <group>
+    <StaticBatch revision={extraRows}>
       {/* Soft grounding halo beneath the floating base */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.4, -0.84, metrics.floorCenterZ + 0.2]}>
         <planeGeometry args={[44, 31 + extraRows * 6.6]} />
@@ -421,12 +423,12 @@ export function OfficeRoom({ extraRows = 0 }: { extraRows?: number }) {
       {/* Pale oak floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, metrics.floorCenterZ]} receiveShadow>
         <planeGeometry args={[OFFICE.floorW, metrics.floorD]} />
-        <meshStandardMaterial map={woodTex} roughness={0.62} metalness={0.02} />
+        <meshStandardMaterial map={woodTex} color="#f3dfc3" roughness={0.62} metalness={0.02} />
       </mesh>
       {metrics.bay && bayWoodTex && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[metrics.bayX, 0.004, metrics.floorFront + metrics.bayDepth / 2]} receiveShadow>
           <planeGeometry args={[metrics.bayW, metrics.bayDepth]} />
-          <meshStandardMaterial map={bayWoodTex} roughness={0.62} metalness={0.02} />
+          <meshStandardMaterial map={bayWoodTex} color="#f3dfc3" roughness={0.62} metalness={0.02} />
         </mesh>
       )}
 
@@ -510,19 +512,16 @@ export function OfficeRoom({ extraRows = 0 }: { extraRows?: number }) {
       <Plant position={[-14.1, 0, -8.35]} scale={1.18} variant="tall" potColor="#ece4d8" seed={3} rotation={0.5} />
       <Plant position={[14.1, 0, -8.35]} scale={1.12} variant="tall" potColor="#e3d5c2" seed={7} rotation={1.7} />
 
-      {/* ---------------- Front corners ---------------- */}
-      {extraRows === 0 ? (
-        <>
-          <Plant position={[14.25, 0, 7.55]} scale={1.05} variant="tall" potColor="#f0e8dc" seed={9} rotation={2.4} />
-          <SideTable />
-          {metrics.bay && <Plant position={[-14.3, 0, 10.45]} scale={0.95} variant="tall" potColor="#e6d7c4" seed={4} rotation={0.7} />}
-        </>
-      ) : (
-        <>
-          <Plant position={[14.3, 0, metrics.floorFront - 1.25]} scale={0.95} variant="tall" potColor="#f0e8dc" seed={9 + extraRows} rotation={2.4} />
-          <Plant position={[-14.3, 0, metrics.floorFront - 1.25]} scale={0.95} variant="tall" potColor="#e6d7c4" seed={4 + extraRows} rotation={0.7} />
-        </>
-      )}
-    </group>
+      <OfficeZones />
+
+      {/* ---------------- Front edge (moves forward with every extra row) ---------------- */}
+      <group position={[0, 0, metrics.floorFront - OFFICE.floorFront]}>
+        <CoffeeBar />
+        <SideTable />
+        <FrontZones />
+        <Plant position={[14.4, 0, 7.75]} scale={0.95} variant="tall" potColor="#f0e8dc" seed={9} rotation={2.4} />
+      </group>
+      {metrics.bay && <FestoonLights />}
+    </StaticBatch>
   );
 }

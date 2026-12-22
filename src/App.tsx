@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
 import { AGENTS, MODELS } from './agents';
-import { api } from './api';
+import { api, type ReviewFeedback } from './api';
 import type {
   ActiveRun,
   AgentDef,
@@ -9,9 +9,12 @@ import type {
   AppConfig,
   ChatMessage,
   ModelDef,
+  Goal,
+  Performance,
   Project,
   ProjectSummary,
   ProviderStatus,
+  TaskReview,
 } from './types';
 import { OfficeScene, type FocusRequest } from './three/OfficeScene';
 import { WindowBar } from './components/WindowBar';
@@ -21,11 +24,17 @@ import { AgentPanel } from './components/AgentPanel';
 import { NewProjectModal } from './components/NewProjectModal';
 import { NewEmployeeModal } from './components/NewEmployeeModal';
 import { TeamTaskModal } from './components/TeamTaskModal';
+import { GoalModal } from './components/GoalModal';
+import { PerformanceModal } from './components/PerformanceModal';
+import { TaskReportModal } from './components/TaskReportModal';
 import { FrameStudio } from './components/FrameStudio';
 import { VisualReviewModal } from './components/VisualReviewModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { WelcomeOverlay } from './components/WelcomeOverlay';
 import { Toasts, type ToastItem, type ToastKind } from './components/Toast';
+
+/** A reworked task is a new report of the same review. */
+const reportKey = (r: TaskReview) => `${r.id}:${r.rounds.length}:${r.finishedAt}`;
 
 function emptyChats(): Record<string, ChatMessage[]> {
   return Object.fromEntries(AGENTS.map((a) => [a.id, [] as ChatMessage[]]));
@@ -51,6 +60,13 @@ export default function App() {
   const [showTeamTask, setShowTeamTask] = useState(false);
   const [showFrames, setShowFrames] = useState(false);
   const [frameCount, setFrameCount] = useState(0);
+  const [performance, setPerformance] = useState<Performance | null>(null);
+  const [showPerformance, setShowPerformance] = useState(false);
+  const [goal, setGoal] = useState<Goal | null>(null);
+  const [showGoal, setShowGoal] = useState(false);
+  const [openReportId, setOpenReportId] = useState<string | null>(null);
+  /** Reports that must not open by themselves (again): put off, or already waiting at start. */
+  const [quietReports, setQuietReports] = useState<Set<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [ghosts, setGhosts] = useState<Array<{ agent: AgentDef; state: AgentRuntime }>>([]);
@@ -244,6 +260,11 @@ export default function App() {
     setChats({});
     setRuns({});
     setFrameCount(0);
+    setPerformance(null);
+    setShowPerformance(false);
+    setOpenReportId(null);
+    setGoal(null);
+    setShowGoal(false);
 
     const refreshFrames = () => {
       api
@@ -263,6 +284,21 @@ export default function App() {
         setRuns(Object.fromEntries(res.activeRuns.map((r) => [r.agentId, r])));
         setDetailError('');
         refreshFrames();
+        void api
+          .goal(pid)
+          .then((r) => {
+            if (!cancelled) setGoal(r.goal);
+          })
+          .catch(() => {});
+        void api
+          .performance(pid)
+          .then(({ performance: p }) => {
+            if (cancelled) return;
+            setPerformance(p);
+            // After a reconnect, a report that arrived meanwhile should still open.
+            if (!isReconnect) setQuietReports(new Set(p.waiting.map(reportKey)));
+          })
+          .catch(() => {});
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : 'Could not load the project.';
@@ -354,6 +390,22 @@ export default function App() {
           if (status === 'error') {
             notify(`${teamMapRef.current[agentId]?.firstName || 'An agent'}'s run hit a snag — open the chat for details.`, 'error');
           }
+          return;
+        }
+        if (ev.type === 'queue') {
+          const { agentId, queue, queueHeld } = ev;
+          setProject((prev) => {
+            const st = prev?.id === pid ? prev.agents[agentId] : null;
+            return prev && st ? { ...prev, agents: { ...prev.agents, [agentId]: { ...st, queue, queueHeld } } } : prev;
+          });
+          return;
+        }
+        if (ev.type === 'goal') {
+          setGoal(ev.goal);
+          return;
+        }
+        if (ev.type === 'performance') {
+          setPerformance(ev.performance);
           return;
         }
         if (ev.type === 'relay:dispatched') {
@@ -503,7 +555,8 @@ export default function App() {
       const pid = activeIdRef.current;
       if (!pid) throw new Error('No active project.');
       const res = await api.runAgent(pid, agentId, message);
-      if (activeIdRef.current === pid) {
+      // A queued task arrives through the event stream.
+      if (activeIdRef.current === pid && !res.queued) {
         applyRunStarted(pid, res.run, res.userMessage);
       }
     },
@@ -607,7 +660,7 @@ export default function App() {
       if (!pid) throw new Error('No active project.');
       const res = await api.handoff(pid, fromAgentId, toAgentId);
       if (activeIdRef.current !== pid) return;
-      applyRunStarted(pid, res.run, res.userMessage);
+      if (!res.queued) applyRunStarted(pid, res.run, res.userMessage);
       setSelectedAgentId(toAgentId);
       setAutoRotate(false);
       setFocus((prev) => ({ agentId: toAgentId, nonce: prev.nonce + 1 }));
@@ -621,11 +674,12 @@ export default function App() {
       if (!pid) throw new Error('No active project.');
       const res = await api.teamTask(pid, message, leadAgentId);
       if (activeIdRef.current !== pid) return;
-      applyRunStarted(pid, res.run, res.userMessage);
+      if (!res.queued) applyRunStarted(pid, res.run, res.userMessage);
+      const leadId = res.queued ? res.agentId : res.run.agentId;
       setShowTeamTask(false);
-      setSelectedAgentId(res.run.agentId);
+      setSelectedAgentId(leadId);
       setAutoRotate(false);
-      setFocus((prev) => ({ agentId: res.run.agentId, nonce: prev.nonce + 1 }));
+      setFocus((prev) => ({ agentId: leadId, nonce: prev.nonce + 1 }));
     },
     [applyRunStarted]
   );
@@ -787,6 +841,27 @@ export default function App() {
   const selectedAgentState = activeProject && selectedAgent ? activeProject.agents[selectedAgent.id] : null;
   const selectedMessages = selectedAgent ? chats[selectedAgent.id] || [] : [];
   const fireTarget = fireTargetId ? teamMap[fireTargetId] || null : null;
+  const otherDialogOpen =
+    showNewProject || showAddEmployee || showTeamTask || showFrames || showPerformance || showGoal || Boolean(visualReview || fireTargetId || deleteTarget);
+  const pendingReports = performance?.waiting.filter((r) => r.status === 'pending') || [];
+  const report =
+    pendingReports.find((r) => r.id === openReportId) ||
+    (otherDialogOpen ? undefined : pendingReports.find((r) => !quietReports.has(reportKey(r))));
+  const putOffReport = () => {
+    if (report) setQuietReports((prev) => new Set(prev).add(reportKey(report)));
+    setOpenReportId(null);
+  };
+  const handleFeedback = async (feedback: ReviewFeedback) => {
+    if (!activeProject || !report) return;
+    const res = await api.submitReview(activeProject.id, report.id, feedback);
+    setOpenReportId(null);
+    setPerformance(res.performance);
+    if (!('skip' in feedback)) {
+      const who = report.kind === 'goal' ? 'the team' : report.name.split(' ')[0];
+      const sentBack = Object.values(feedback.checks).includes(false);
+      notify(sentBack ? `Sent back to ${who} with your feedback.` : `Rating saved for ${who}.`, 'success');
+    }
+  };
   const showWelcome = !booting && projects.length === 0 && !activeId;
   const showDetailError = !booting && Boolean(detailError) && !activeProject && Boolean(activeId);
 
@@ -851,6 +926,10 @@ export default function App() {
             onCopyPath={handleCopyPath}
             onTeamTask={() => setShowTeamTask(true)}
             onOpenFrames={() => setShowFrames(true)}
+            goal={goal}
+            onOpenGoal={() => setShowGoal(true)}
+            waitingCount={pendingReports.length}
+            onOpenPerformance={() => setShowPerformance(true)}
           />
 
           {showWelcome && <WelcomeOverlay onCreate={() => setShowNewProject(true)} />}
@@ -923,12 +1002,19 @@ export default function App() {
               onClose={closePanel}
               onSend={handleSend}
               onStop={handleStop}
+              onRemoveQueued={async (agentId, itemId) => {
+                await api.removeQueued(activeProject.id, agentId, itemId);
+              }}
+              onResumeQueue={async (agentId) => {
+                await api.resumeQueue(activeProject.id, agentId);
+              }}
               onUpdateConfig={handleUpdateConfig}
               onOfficeCli={handleOfficeCli}
               onResetSession={handleResetSession}
               onHandoff={handleHandoff}
               onOpenFolder={() => void handleOpenFolder()}
               onSelectAgent={selectAgent}
+              onPip={Boolean(performance?.pips[selectedAgent.id])}
               onFire={(agentId) => setFireTargetId(agentId)}
               onVisualReview={handleVisualReview}
               clearDraftToken={draftClearToken}
@@ -978,6 +1064,38 @@ export default function App() {
           contextText={visualReview.context}
           onClose={() => setVisualReview(null)}
           onNotify={notify}
+        />
+      )}
+
+      {activeProject && showGoal && (
+        <GoalModal
+          key={activeProject.id}
+          goal={goal}
+          agents={team}
+          agentMap={teamMap}
+          onClose={() => setShowGoal(false)}
+          onStart={async (text, leadAgentId) => setGoal((await api.sendGoal(activeProject.id, { text, leadAgentId })).goal)}
+          onControl={async (action, note) => setGoal((await api.sendGoal(activeProject.id, { action, note })).goal)}
+        />
+      )}
+
+      {performance && showPerformance && !openReportId && (
+        <PerformanceModal
+          performance={performance}
+          agentMap={teamMap}
+          onClose={() => setShowPerformance(false)}
+          onOpenReport={setOpenReportId}
+        />
+      )}
+
+      {performance && report && (
+        <TaskReportModal
+          key={reportKey(report)}
+          review={report}
+          performance={performance}
+          agent={teamMap[report.agentId] || null}
+          onLater={putOffReport}
+          onSubmit={handleFeedback}
         />
       )}
 

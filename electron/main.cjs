@@ -8,6 +8,11 @@ const APP_NAME = 'Nexus AI Office';
 
 app.setName(APP_NAME);
 
+/** macOS ignores the window icon; the Dock has its own, drawn with the margin Apple's icons have. */
+function setDockIcon() {
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(path.join(APP_ROOT, 'build', 'icon-mac.png'));
+}
+
 let mainWindow = null;
 let server = null;
 let serverUrl = null;
@@ -349,7 +354,10 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(boot).catch((err) => {
+  app.whenReady().then(() => {
+    setDockIcon();
+    return boot();
+  }).catch((err) => {
     console.error('[nexus] Failed to start:', err);
     dialog.showErrorBox('Nexus could not start', String(err?.stack || err));
     app.quit();

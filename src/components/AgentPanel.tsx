@@ -41,7 +41,7 @@ import type {
 import { AgentAvatar } from './AgentAvatar';
 import { ThoughtIcon } from './ThoughtIcon';
 
-function Markdown({ children }: { children: string }) {
+export function Markdown({ children }: { children: string }) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
@@ -125,7 +125,7 @@ function WorkLog({ steps, live = false }: { steps: Thought[]; live?: boolean }) 
 
 function stripRelayForDisplay(text: string): string {
   return String(text || '')
-    .replace(/\[\[\s*nexus-relay\s*\]\][\s\S]*?(?:\[\[\s*\/\s*nexus-relay\s*\]\]|$)/gi, '')
+    .replace(/\[\[\s*nexus-(?:relay|goal)\s*\]\][\s\S]*?(?:\[\[\s*\/\s*nexus-(?:relay|goal)\s*\]\]|$)/gi, '')
     .replace(/\n{3,}/g, '\n\n')
     .trimEnd();
 }
@@ -249,6 +249,24 @@ function MessageItem({
           </span>
         </div>
       );
+    } else if (message.kind === 'goal') {
+      header = (
+        <div className="handoff-head handoff-head--team">
+          <GitBranch size={12} />
+          <span>
+            <strong>Team goal</strong>
+          </span>
+        </div>
+      );
+    } else if (message.kind === 'rework') {
+      header = (
+        <div className="handoff-head">
+          <CornerDownRight size={12} />
+          <span>
+            <strong>Sent back</strong> with your feedback
+          </span>
+        </div>
+      );
     }
     return (
       <div className={`msg msg--user${handoff || relay ? ' msg--handoff' : ''}${relay ? ' msg--relay' : ''}${team ? ' msg--team' : ''}`}>
@@ -343,12 +361,15 @@ type AgentPanelProps = {
   onClose: () => void;
   onSend: (agentId: string, message: string) => Promise<void>;
   onStop: (agentId: string) => Promise<boolean>;
+  onRemoveQueued: (agentId: string, itemId: string) => Promise<void>;
+  onResumeQueue: (agentId: string) => Promise<void>;
   onUpdateConfig: (agentId: string, patch: { modelId?: string; effort?: string }) => Promise<void>;
   onOfficeCli: (cli: string) => Promise<void>;
   onResetSession: (agentId: string) => Promise<void>;
   onHandoff: (fromAgentId: string, toAgentId: string) => Promise<void>;
   onOpenFolder: () => void;
   onSelectAgent: (agentId: string) => void;
+  onPip?: boolean;
   onFire: (agentId: string) => void;
   onVisualReview: (agentId: string, contextText?: string) => void;
   clearDraftToken: number;
@@ -368,12 +389,15 @@ export function AgentPanel({
   onClose,
   onSend,
   onStop,
+  onRemoveQueued,
+  onResumeQueue,
   onUpdateConfig,
   onOfficeCli,
   onResetSession,
   onHandoff,
   onOpenFolder,
   onSelectAgent,
+  onPip = false,
   onFire,
   onVisualReview,
   clearDraftToken,
@@ -482,7 +506,7 @@ export function AgentPanel({
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || sending || working) return;
+    if (!text || sending) return;
     // UI/frontend agents: if the founder is describing a visual problem in a specific part of the
     // interface, open the visual review flow so they can mark it in their running app first.
     if (canVisualReview && looksLikeVisualIssue(text)) {
@@ -500,6 +524,16 @@ export function AgentPanel({
     } finally {
       setSending(false);
       textareaRef.current?.focus();
+    }
+  };
+
+  const queue = agentState.queue || [];
+  const changeQueue = async (change: () => Promise<void>) => {
+    setComposerError('');
+    try {
+      await change();
+    } catch (err) {
+      setComposerError(err instanceof Error ? err.message : 'Could not change the queue.');
     }
   };
 
@@ -610,7 +644,10 @@ export function AgentPanel({
                 {statusText}
               </span>
             </div>
-            <div className="panel__role">{agent.role}</div>
+            <div className="panel__role">
+              {agent.role}
+              {onPip && <em className="pip-chip" title="On a performance improvement plan">On PIP</em>}
+            </div>
           </div>
           <button
             type="button"
@@ -878,12 +915,7 @@ export function AgentPanel({
             type="button"
             className="visual-review-btn"
             onClick={() => onVisualReview(agent.id, draft.trim() || undefined)}
-            disabled={working}
-            title={
-              working
-                ? `Wait for ${agent.firstName} to finish the current run before sending visual feedback`
-                : `Open your local app, mark the issue with a box and send an annotated screenshot to ${agent.firstName}`
-            }
+            title={`Open your local app, mark the issue with a box and send an annotated screenshot to ${agent.firstName}`}
           >
             <span className="visual-review-btn__icon">
               <ScanEye size={15} />
@@ -913,9 +945,9 @@ export function AgentPanel({
               {handoffTeammates.map((t) => {
                 const busy = Boolean(runs[t.id]) || project.agents[t.id]?.status === 'working';
                 return (
-                  <option key={t.id} value={t.id} disabled={busy}>
+                  <option key={t.id} value={t.id}>
                     {t.firstName} · {t.shortRole}
-                    {busy ? ' (busy)' : ''}
+                    {busy ? ' (will queue)' : ''}
                   </option>
                 );
               })}
@@ -949,6 +981,32 @@ export function AgentPanel({
           </div>
         )}
 
+        {queue.length > 0 && (
+          <div className="task-queue">
+            <div className="task-queue__head">
+              <strong>Up next · {queue.length}</strong>
+              {agentState.queueHeld ? (
+                <>
+                  <span>{agentState.queueHeld}</span>
+                  <button type="button" onClick={() => void changeQueue(() => onResumeQueue(agent.id))}>Continue</button>
+                </>
+              ) : (
+                <span>{working ? 'Starts when this task is done' : 'Starts when a desk lane is free'}</span>
+              )}
+            </div>
+            <ol>
+              {queue.map((q) => (
+                <li key={q.id}>
+                  <span title={q.params.message}>{q.params.kind === 'rework' ? 'Correction of the last report' : q.params.message}</span>
+                  <button type="button" onClick={() => void changeQueue(() => onRemoveQueued(agent.id, q.id))} aria-label="Remove from queue" title="Remove from queue">
+                    <X size={12} />
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+
         <div className={`composer${working ? ' is-working' : ''}`}>
           <textarea
             ref={textareaRef}
@@ -958,29 +1016,27 @@ export function AgentPanel({
               if (composerError) setComposerError('');
             }}
             onKeyDown={handleKeyDown}
-            placeholder={working ? `${agent.firstName} is working on it…` : `Give ${agent.firstName} a task…`}
+            placeholder={working ? `Queue the next task for ${agent.firstName}…` : `Give ${agent.firstName} a task…`}
             rows={1}
-            disabled={working}
             maxLength={24000}
             aria-label={`Message ${agent.name}`}
           />
-          {working ? (
+          {working && (
             <button type="button" className="send-btn send-btn--stop" onClick={() => void handleStop()} disabled={stopping} title="Stop run">
               {stopping ? <LoaderCircle size={15} className="spin" /> : <Square size={13} fill="currentColor" />}
               <span>Stop</span>
             </button>
-          ) : (
-            <button
-              type="button"
-              className="send-btn"
-              onClick={() => void send()}
-              disabled={!draft.trim() || sending}
-              title="Send task (Enter)"
-              aria-label="Send task"
-            >
-              {sending ? <LoaderCircle size={16} className="spin" /> : <ArrowUp size={17} />}
-            </button>
           )}
+          <button
+            type="button"
+            className="send-btn"
+            onClick={() => void send()}
+            disabled={!draft.trim() || sending}
+            title={working ? 'Add to queue (Enter)' : 'Send task (Enter)'}
+            aria-label={working ? 'Add to queue' : 'Send task'}
+          >
+            {sending ? <LoaderCircle size={16} className="spin" /> : <ArrowUp size={17} />}
+          </button>
         </div>
         <div className="composer__hints">
           <span>

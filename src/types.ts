@@ -33,7 +33,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   ts: string;
-  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual';
+  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal';
   from?: { agentId: string; name: string; role: string; relay?: boolean; reply?: boolean };
   attachments?: Array<{ type: 'image'; path: string }>;
   visual?: {
@@ -69,7 +69,22 @@ export interface RelayInfo {
   kind?: 'relay' | 'reply';
 }
 
+/** A task waiting for its turn (server/queue.mjs). */
+export interface QueuedTask {
+  id: string;
+  ts: string;
+  params: { message: string; kind?: string };
+}
+
+/** Work either starts now or joins the agent's queue. */
+export type StartResult =
+  | { run: ActiveRun; userMessage: ChatMessage; queued?: undefined }
+  | { queued: QueuedTask; agentId: string };
+
 export interface AgentRuntime {
+  queue?: QueuedTask[];
+  /** Why the queue is waiting for the founder, if it is. */
+  queueHeld?: string | null;
   modelId: string;
   effort: string;
   status: 'idle' | 'working' | 'error';
@@ -119,9 +134,64 @@ export interface ActiveRun {
   modelLabel: string;
   provider: string;
   userMessageId: string;
-  kind?: 'task' | 'handoff' | 'relay' | 'team';
+  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal';
   relayDepth?: number;
   relayBudgetRemaining?: number;
+}
+
+/** A finished task waiting for, or carrying, the founder's verdict. */
+export interface TaskReview {
+  id: string;
+  agentId: string;
+  name: string;
+  task: string;
+  report: string;
+  finishedAt: string;
+  durationMs: number;
+  status: 'pending' | 'rework';
+  kind?: string;
+  team?: string[];
+  reworkFailed?: boolean;
+  rounds: Array<{ ts: string; checks: Record<string, boolean>; comment: string }>;
+}
+
+/** The goal the whole office is working on (server/goals.mjs). */
+export interface Goal {
+  id: string;
+  text: string;
+  leadId: string;
+  checkerId: string | null;
+  status: 'active' | 'paused' | 'reached' | 'stopped';
+  phase: 'lead' | 'work' | 'verify';
+  pausedReason: string | null;
+  round: number;
+  criteria: Array<{ text: string; met: boolean }>;
+  tasks: Array<{ id: string; to: string; task: string; round: number; status: 'queued' | 'running' | 'done' | 'failed' }>;
+  log: Array<{ ts: string; text: string }>;
+}
+
+export interface AppraisalRow {
+  agentId: string;
+  name: string;
+  tasks: number;
+  score: number;
+  band: string;
+  bonus: number;
+}
+
+export interface Performance {
+  month: string;
+  pool: number;
+  checks: Array<{ id: string; label: string }>;
+  quality: Record<string, number>;
+  reworkCost: number;
+  bands: Array<{ id: string; label: string }>;
+  pipBelow: number;
+  pipExit: number;
+  current: AppraisalRow[];
+  waiting: TaskReview[];
+  appraisals: Array<{ month: string; settledAt: string; pool: number; rows: Array<AppraisalRow & { pipEvent: 'started' | 'extended' | 'passed' | null }> }>;
+  pips: Record<string, { since: string; months: number; score: number; goal: number }>;
 }
 
 export interface ProjectDetailResponse {

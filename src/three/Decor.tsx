@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import * as THREE from 'three';
 import type { ThreeElements } from '@react-three/fiber';
 
 function seeded(seed: number) {
@@ -20,17 +21,32 @@ type PlantProps = {
   rotation?: number;
 };
 
+/** One arched, pointed leaf along +x with a fold down the midrib; everything green reuses it. */
+const leafGeometry = (() => {
+  const g = new THREE.PlaneGeometry(1, 1, 10, 4);
+  g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getX(i) + 0.5;
+    const across = p.getZ(i) * 2;
+    const half = 0.5 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.72)), 0.8);
+    p.setXYZ(i, t, 0.42 * t * (1 - t) - 0.26 * t * t + Math.abs(across) * half * 0.3, across * half);
+  }
+  g.computeVertexNormals();
+  return g;
+})();
+
 const GREENS = ['#2f8f5b', '#3aa56a', '#26764c', '#4bb377', '#1f6a44'];
 
 /** Low-poly floor plant built from simple primitives — cheap, charming and shadow-friendly. */
 export function Plant({ position, scale = 1, variant = 'tall', potColor = '#d8cfc0', seed = 1, rotation = 0 }: PlantProps) {
   const leaves = useMemo(() => {
     const rand = seeded(seed * 97 + 13);
-    const count = variant === 'tall' ? 10 : variant === 'bushy' ? 8 : 6;
+    const count = variant === 'tall' ? 17 : variant === 'bushy' ? 15 : 11;
     const baseY = variant === 'tall' ? 1.55 : variant === 'bushy' ? 0.72 : 0.55;
     const spreadY = variant === 'tall' ? 1.05 : variant === 'bushy' ? 0.95 : 0.55;
     return Array.from({ length: count }, (_, i) => {
-      const angle = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.5;
+      const angle = i * 2.4 + (rand() - 0.5) * 0.5;
       const y = baseY + (i / count) * spreadY + rand() * 0.14;
       const len = (variant === 'compact' ? 0.62 : 0.85) + rand() * 0.42;
       return {
@@ -50,12 +66,12 @@ export function Plant({ position, scale = 1, variant = 'tall', potColor = '#d8cf
     <group position={position} scale={scale} rotation={[0, rotation, 0]}>
       {/* Pot */}
       <mesh position={[0, 0.26, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.33, 0.23, 0.52, 10]} />
-        <meshStandardMaterial color={potColor} roughness={0.82} flatShading />
+        <cylinderGeometry args={[0.33, 0.23, 0.52, 28]} />
+        <meshStandardMaterial color={potColor} roughness={0.6} />
       </mesh>
       <mesh position={[0, 0.52, 0]} castShadow>
-        <cylinderGeometry args={[0.36, 0.35, 0.08, 10]} />
-        <meshStandardMaterial color={potColor} roughness={0.74} flatShading />
+        <cylinderGeometry args={[0.36, 0.35, 0.08, 28]} />
+        <meshStandardMaterial color={potColor} roughness={0.6} />
       </mesh>
       <mesh position={[0, 0.555, 0]}>
         <cylinderGeometry args={[0.29, 0.29, 0.02, 10]} />
@@ -90,13 +106,13 @@ export function Plant({ position, scale = 1, variant = 'tall', potColor = '#d8cf
           </mesh>
           {/* Leaf blade */}
           <mesh
-            position={[leaf.len * 0.76, 0.06 + leaf.rise, 0]}
-            rotation={[0, 0.15, leaf.tilt]}
-            scale={[leaf.len * 1.0, 0.13, leaf.len * 0.46]}
+            geometry={leafGeometry}
+            position={[leaf.len * 0.3, 0.06, 0]}
+            rotation={[0, 0, leaf.tilt + leaf.rise]}
+            scale={[leaf.len, leaf.len, leaf.len * 0.5]}
             castShadow
           >
-            <icosahedronGeometry args={[0.5, 1]} />
-            <meshStandardMaterial color={leaf.color} roughness={0.72} flatShading />
+            <meshStandardMaterial color={leaf.color} roughness={0.55} side={THREE.DoubleSide} />
           </mesh>
         </group>
       ))}

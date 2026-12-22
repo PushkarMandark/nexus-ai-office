@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type { AgentDef } from '../types';
-import { Hair, Headphones } from './Character';
+import { Forearm, Head, Shoe, Torso, UpperArm } from './CharacterParts';
+import { StaticBatch } from './StaticBatch';
 import {
   BREAK_FURNITURE,
   samplePath,
@@ -409,8 +410,10 @@ export function BreakCorner() {
       </mesh>
       <WaterCooler position={[f.waterCooler.x, 0, f.waterCooler.z]} />
       <VendingMachine position={[f.vending.x, 0, f.vending.z]} />
+      <StaticBatch>
       <LunchTable position={[f.lunchTable.x, 0, f.lunchTable.z]} />
       <NapBeanbag position={[f.beanbag.x, 0, f.beanbag.z]} rotation={f.beanbag.rot} />
+      </StaticBatch>
     </group>
   );
 }
@@ -449,6 +452,8 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
   const eyesRef = useRef<THREE.Group>(null);
   const legLRef = useRef<THREE.Group>(null);
   const legRRef = useRef<THREE.Group>(null);
+  const kneeLRef = useRef<THREE.Group>(null);
+  const kneeRRef = useRef<THREE.Group>(null);
   const armLRef = useRef<THREE.Group>(null);
   const armRRef = useRef<THREE.Group>(null);
   const foreLRef = useRef<THREE.Group>(null);
@@ -530,6 +535,9 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
     let bodyRX = 0.025;
     let legLx = walking ? Math.sin(cycle) * 0.56 : 0;
     let legRx = walking ? -Math.sin(cycle) * 0.56 : 0;
+    // Knees fold on the leg that is swinging forward.
+    let kneeL = walking ? 0.12 + Math.max(0, -Math.cos(cycle)) * 0.75 : 0.02;
+    let kneeR = walking ? 0.12 + Math.max(0, Math.cos(cycle)) * 0.75 : 0.02;
     let armLx = walking ? -Math.sin(cycle) * 0.46 : 0.04;
     let armRx = walking ? Math.sin(cycle) * 0.46 : -0.2;
     let armLz = 0.09;
@@ -552,6 +560,8 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
         bodyRX = 0.1;
         legLx = -1.42;
         legRx = -1.42;
+        kneeL = 1.42;
+        kneeR = 1.42;
         armLx = -0.62;
         foreLx = -0.92;
         armRx = -0.58 - lift * 0.72;
@@ -570,7 +580,9 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
         poseZ = 0.79;
         poseRX = -0.75 + breathe * 0.01;
         bodyRX = 0;
-        legLx = -0.63;
+        legLx = -0.72;
+        kneeL = 0.5;
+        kneeR = 0.32;
         legRx = -0.5 + Math.sin(t * 0.9 + ph) * 0.02;
         armLx = -0.15;
         armRx = -0.1;
@@ -612,6 +624,8 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
     }
     if (legLRef.current) legLRef.current.rotation.x = damp(legLRef.current.rotation.x, legLx, 22, delta);
     if (legRRef.current) legRRef.current.rotation.x = damp(legRRef.current.rotation.x, legRx, 22, delta);
+    if (kneeLRef.current) kneeLRef.current.rotation.x = damp(kneeLRef.current.rotation.x, kneeL, 22, delta);
+    if (kneeRRef.current) kneeRRef.current.rotation.x = damp(kneeRRef.current.rotation.x, kneeR, 22, delta);
     if (armLRef.current) {
       armLRef.current.rotation.x = damp(armLRef.current.rotation.x, armLx, 14, delta);
       armLRef.current.rotation.z = damp(armLRef.current.rotation.z, armLz, 10, delta);
@@ -671,216 +685,54 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
       <group ref={poseRef}>
         {/* ---------- Legs ---------- */}
         {[
-          { side: -1, ref: legLRef },
-          { side: 1, ref: legRRef },
-        ].map(({ side, ref }) => (
-          <group key={side} ref={ref} position={[side * 0.17, 0.86, 0]}>
-            <mesh position={[0, -0.2, 0]} castShadow>
-              <cylinderGeometry args={[0.125, 0.105, 0.44, 9]} />
+          { side: -1, ref: legLRef, knee: kneeLRef },
+          { side: 1, ref: legRRef, knee: kneeRRef },
+        ].map(({ side, ref, knee }) => (
+          <group key={side} ref={ref} position={[side * 0.16, 0.86, 0]}>
+            <mesh position={[0, -0.19, 0]} castShadow>
+              <capsuleGeometry args={[0.122, 0.28, 6, 16]} />
               <meshStandardMaterial color={a.pants} roughness={0.86} />
             </mesh>
-            <mesh position={[0, -0.6, 0]} castShadow>
-              <cylinderGeometry args={[0.1, 0.088, 0.4, 9]} />
-              <meshStandardMaterial color={a.pants} roughness={0.88} />
-            </mesh>
-            <RoundedBox args={[0.2, 0.115, 0.36]} radius={0.055} smoothness={2} position={[0, -0.8, 0.07]} castShadow>
-              <meshStandardMaterial color="#f1ede6" roughness={0.7} />
-            </RoundedBox>
+            <group ref={knee} position={[0, -0.4, 0]}>
+              <mesh position={[0, -0.18, 0]} castShadow>
+                <cylinderGeometry args={[0.108, 0.084, 0.38, 16]} />
+                <meshStandardMaterial color={a.pants} roughness={0.88} />
+              </mesh>
+              <group position={[0, -0.4, 0.045]}>
+                <Shoe accent={a.accent} />
+              </group>
+            </group>
           </group>
         ))}
 
         {/* ---------- Torso + head + arms (pivots at hips) ---------- */}
         <group ref={bodyRef} position={[0, 0.86, 0]}>
-          <RoundedBox args={[0.68, 0.72, 0.42]} radius={0.17} smoothness={4} position={[0, 0.36, 0]} castShadow>
-            <meshStandardMaterial color={a.outfit} roughness={0.84} />
-          </RoundedBox>
-          {a.hoodie ? (
-            <>
-              <RoundedBox args={[0.42, 0.18, 0.24]} radius={0.08} smoothness={3} position={[0, 0.67, -0.18]} castShadow>
-                <meshStandardMaterial color={a.outfitAlt} roughness={0.86} />
-              </RoundedBox>
-              <RoundedBox args={[0.28, 0.15, 0.04]} radius={0.03} smoothness={2} position={[0, 0.2, 0.206]}>
-                <meshStandardMaterial color={a.outfitAlt} roughness={0.88} />
-              </RoundedBox>
-              {[-0.07, 0.07].map((x) => (
-                <mesh key={x} position={[x, 0.5, 0.218]} rotation={[0, 0, x > 0 ? -0.12 : 0.12]}>
-                  <cylinderGeometry args={[0.012, 0.012, 0.23, 5]} />
-                  <meshStandardMaterial color="#f5efe4" roughness={0.7} />
-                </mesh>
-              ))}
-            </>
-          ) : (
-            <RoundedBox args={[0.25, 0.07, 0.29]} radius={0.035} smoothness={2} position={[0, 0.69, 0.01]} castShadow>
-              <meshStandardMaterial color={a.outfitAlt} roughness={0.8} />
-            </RoundedBox>
-          )}
-          {!a.hoodie && (
-            <mesh position={[0, 0.44, 0.212]}>
-              <boxGeometry args={[0.03, 0.37, 0.02]} />
-              <meshStandardMaterial color={a.outfitAlt} roughness={0.8} />
-            </mesh>
-          )}
-          {a.lanyard && (
-            <group>
-              {[-0.11, 0.11].map((x) => (
-                <mesh key={x} position={[x * 0.82, 0.58, 0.218]} rotation={[0, 0, x > 0 ? -0.1 : 0.1]}>
-                  <boxGeometry args={[0.026, 0.3, 0.015]} />
-                  <meshStandardMaterial color={a.accent} roughness={0.55} />
-                </mesh>
-              ))}
-              <RoundedBox args={[0.13, 0.16, 0.024]} radius={0.02} smoothness={2} position={[0, 0.4, 0.223]}>
-                <meshStandardMaterial color="#fbf8f2" roughness={0.5} />
-              </RoundedBox>
-              <mesh position={[0, 0.4, 0.238]}>
-                <boxGeometry args={[0.085, 0.026, 0.008]} />
-                <meshStandardMaterial color={a.accent} roughness={0.5} />
-              </mesh>
-            </group>
-          )}
+          <Torso a={a} />
 
           {/* Neck */}
           <mesh position={[0, 0.77, 0.02]} castShadow>
-            <cylinderGeometry args={[0.105, 0.118, 0.17, 10]} />
+            <cylinderGeometry args={[0.1, 0.115, 0.2, 18]} />
             <meshStandardMaterial color={skinShade} roughness={0.8} />
           </mesh>
 
           {/* Head */}
           <group ref={headRef} position={[0, HEAD_Y, 0.035]}>
-            <mesh castShadow>
-              <icosahedronGeometry args={[0.325, 2]} />
-              <meshStandardMaterial color={a.skin} roughness={0.78} flatShading />
-            </mesh>
-            {[-0.325, 0.325].map((x) => (
-              <mesh key={x} position={[x, -0.015, 0]} scale={[0.5, 1, 0.82]}>
-                <sphereGeometry args={[0.085, 8, 6]} />
-                <meshStandardMaterial color={skinShade} roughness={0.82} flatShading />
-              </mesh>
-            ))}
-            <group ref={eyesRef}>
-              {[-0.118, 0.118].map((x) => (
-                <group key={x} position={[x, 0.025, 0.287]}>
-                  <mesh>
-                    <sphereGeometry args={[0.047, 10, 8]} />
-                    <meshStandardMaterial color="#1d1b22" roughness={0.22} />
-                  </mesh>
-                  <mesh position={[0.014, 0.017, 0.036]}>
-                    <sphereGeometry args={[0.014, 6, 5]} />
-                    <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.5} roughness={0.2} />
-                  </mesh>
-                </group>
-              ))}
-            </group>
-            {[-0.118, 0.118].map((x) => (
-              <mesh key={x} position={[x, 0.132, 0.288]} rotation={[0, 0, x > 0 ? -0.1 : 0.1]}>
-                <boxGeometry args={[0.095, 0.024, 0.025]} />
-                <meshStandardMaterial color={a.hair} roughness={0.85} />
-              </mesh>
-            ))}
-            <mesh position={[0, -0.035, 0.327]} rotation={[Math.PI / 2, 0, 0]} scale={[0.8, 1, 0.75]} castShadow>
-              <coneGeometry args={[0.052, 0.115, 4]} />
-              <meshStandardMaterial color={skinShade} roughness={0.8} flatShading />
-            </mesh>
-            <mesh position={[0, -0.142, 0.302]} scale={[1, 0.4, 0.5]}>
-              <sphereGeometry args={[0.086, 12, 8]} />
-              <meshStandardMaterial color="#7d4039" roughness={0.65} />
-            </mesh>
-            {a.glasses && (
-              <group>
-                {[-0.118, 0.118].map((x) => (
-                  <mesh key={x} position={[x, 0.025, 0.315]}>
-                    <torusGeometry args={[0.086, 0.016, 6, 20]} />
-                    <meshStandardMaterial color="#1c242c" roughness={0.4} metalness={0.3} />
-                  </mesh>
-                ))}
-                <mesh position={[0, 0.032, 0.322]}>
-                  <boxGeometry args={[0.07, 0.018, 0.018]} />
-                  <meshStandardMaterial color="#1c242c" roughness={0.4} metalness={0.3} />
-                </mesh>
-                {[-0.2, 0.2].map((x) => (
-                  <mesh key={x} position={[x, 0.03, 0.2]} rotation={[0, Math.PI / 2, 0]}>
-                    <boxGeometry args={[0.03, 0.02, 0.24]} />
-                    <meshStandardMaterial color="#1c242c" roughness={0.4} metalness={0.3} />
-                  </mesh>
-                ))}
-              </group>
-            )}
-            {a.beard && (
-              <group>
-                <RoundedBox args={[0.3, 0.14, 0.17]} radius={0.06} smoothness={3} position={[0, -0.265, 0.17]} castShadow>
-                  <meshStandardMaterial color={a.hair} roughness={0.9} />
-                </RoundedBox>
-                <mesh position={[0, -0.075, 0.312]}>
-                  <boxGeometry args={[0.16, 0.038, 0.035]} />
-                  <meshStandardMaterial color={a.hair} roughness={0.9} />
-                </mesh>
-                {[-0.295, 0.295].map((x) => (
-                  <mesh key={x} position={[x, -0.12, 0.1]}>
-                    <boxGeometry args={[0.055, 0.26, 0.17]} />
-                    <meshStandardMaterial color={a.hair} roughness={0.9} />
-                  </mesh>
-                ))}
-              </group>
-            )}
-            <Hair style={a.hairStyle} color={a.hair} />
-            {a.cap && (
-              <group rotation={[-0.06, 0, 0]}>
-                <mesh position={[0, 0.255, 0.01]} castShadow>
-                  <cylinderGeometry args={[0.29, 0.335, 0.16, 14]} />
-                  <meshStandardMaterial color={a.outfitAlt} roughness={0.82} flatShading />
-                </mesh>
-                <mesh position={[0, 0.335, 0]} castShadow>
-                  <sphereGeometry args={[0.295, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42]} />
-                  <meshStandardMaterial color={a.outfitAlt} roughness={0.82} flatShading />
-                </mesh>
-                <RoundedBox args={[0.5, 0.045, 0.3]} radius={0.06} smoothness={2} position={[0, 0.195, 0.3]} castShadow>
-                  <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-                </RoundedBox>
-              </group>
-            )}
-            {a.headphones && <Headphones color={headphoneColor} accent={a.accent} />}
+            <Head a={a} skinShade={skinShade} eyesRef={eyesRef} headphoneColor={headphoneColor} />
           </group>
 
           {/* Left arm */}
           <group ref={armLRef} position={[-0.42, 0.6, 0]} rotation={[0.05, 0, 0.09]}>
-            <mesh position={[0, -0.2, 0]} castShadow>
-              <cylinderGeometry args={[0.095, 0.11, 0.42, 9]} />
-              <meshStandardMaterial color={a.outfit} roughness={0.84} />
-            </mesh>
-            <mesh position={[0, -0.4, 0]}>
-              <sphereGeometry args={[0.1, 9, 7]} />
-              <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-            </mesh>
+            <UpperArm a={a} length="short" />
             <group ref={foreLRef} position={[0, -0.41, 0]} rotation={[-0.24, 0, 0]}>
-              <mesh position={[0, -0.19, 0]} castShadow>
-                <cylinderGeometry args={[0.078, 0.095, 0.38, 9]} />
-                <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-              </mesh>
-              <mesh position={[0, -0.4, 0]} scale={[0.95, 0.58, 1.12]}>
-                <icosahedronGeometry args={[0.1, 1]} />
-                <meshStandardMaterial color={a.skin} roughness={0.78} flatShading />
-              </mesh>
+              <Forearm a={a} side="left" length="short" />
             </group>
           </group>
 
           {/* Right arm (holds the cup / mug / sandwich) */}
           <group ref={armRRef} position={[0.42, 0.6, 0]} rotation={[-0.2, 0, -0.09]}>
-            <mesh position={[0, -0.2, 0]} castShadow>
-              <cylinderGeometry args={[0.095, 0.11, 0.42, 9]} />
-              <meshStandardMaterial color={a.outfit} roughness={0.84} />
-            </mesh>
-            <mesh position={[0, -0.4, 0]}>
-              <sphereGeometry args={[0.1, 9, 7]} />
-              <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-            </mesh>
+            <UpperArm a={a} length="short" />
             <group ref={foreRRef} position={[0, -0.41, 0]} rotation={[-0.55, 0, 0]}>
-              <mesh position={[0, -0.19, 0]} castShadow>
-                <cylinderGeometry args={[0.078, 0.095, 0.38, 9]} />
-                <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-              </mesh>
-              <mesh position={[0, -0.4, 0]} scale={[0.95, 0.58, 1.12]}>
-                <icosahedronGeometry args={[0.1, 1]} />
-                <meshStandardMaterial color={a.skin} roughness={0.78} flatShading />
-              </mesh>
+              <Forearm a={a} side="right" length="short" />
 
               {spot.kind === 'water' && (
                 <group position={[0, -0.45, 0.09]} rotation={[0.35, 0, 0]}>

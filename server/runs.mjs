@@ -3,6 +3,7 @@ import readline from 'node:readline';
 import { FRAME_GUIDE, PROVIDERS, SHARED_RULES } from '../shared/catalog.js';
 import { getModelById } from './catalog-service.mjs';
 import { findCli, killProcessTree, providerStatus, spawnAgentCli } from './cli.mjs';
+import { performanceView, pipDirective, recordFinishedRun } from './performance.mjs';
 import {
   HttpError,
   agentOf,
@@ -25,7 +26,12 @@ import {
   summarizeCommand,
 } from './thoughts.mjs';
 
-const RUN_TIMEOUT_MS = Number(process.env.NEXUS_RUN_TIMEOUT_MS || 20 * 60 * 1000);
+// A run is stopped when its CLI has gone silent, not when it has merely taken long: real builds and
+// test suites pass 20 minutes easily, and every output line resets the silence clock. The overall
+// limit is only a backstop against an agent that loops for ever.
+const IDLE_TIMEOUT_MS = Number(process.env.NEXUS_IDLE_TIMEOUT_MS || 30 * 60 * 1000);
+const RUN_TIMEOUT_MS = Number(process.env.NEXUS_RUN_TIMEOUT_MS || 4 * 60 * 60 * 1000);
+const WATCHDOG_TICK_MS = Math.min(15000, Math.max(200, IDLE_TIMEOUT_MS / 4), RUN_TIMEOUT_MS / 4);
 const MAX_CONCURRENCY = Math.max(1, Number(process.env.NEXUS_MAX_CONCURRENCY || 5));
 const SESSION_RE = /^[A-Za-z0-9_-]{8,90}$/;
 
@@ -64,6 +70,18 @@ function emit(projectId, event) {
   } catch (err) {
     console.warn('[nexus] broadcast failed:', err.message);
   }
+}
+
+export const emitToProject = (projectId, event) => emit(projectId, event);
+
+/** Goals and task queues follow every finished run; the app registers here so that this module need not know it. */
+let runFinished = () => {};
+export const onEveryRunFinished = (fn) => {
+  runFinished = fn;
+};
+
+export function emitPerformance(project) {
+  emit(project.id, { type: 'performance', performance: performanceView(project) });
 }
 
 function keyFor(projectId, agentId) {
@@ -168,7 +186,7 @@ function buildFreshPrompt(project, agent, message) {
 
 function addThought(run, kind, text) {
   if (run.finished) return;
-  const t = makeThought(kind, text);
+  const t = makeThought(kind, String(text ?? '').replace(/\[\[\s*nexus-(?:goal|relay)[\s\S]*/i, '')); // control blocks are not for people
   if (!t.text) return;
   if (run.thought && run.thought.text === t.text) return;
   run.thought = t;
@@ -333,6 +351,9 @@ function handleCodexEvent(run, project, ev) {
       break;
     case 'turn.completed':
       run.completedNormally = true;
+      // Codex also reports harmless notices (unknown config, reconnects) as errors. A turn that completed
+      // did not fail; real failures end in turn.failed instead.
+      run.errorText = '';
       run.usage = normalizeCodexUsage(ev.usage);
       if (run.lastAgentMessage) run.finalText = run.lastAgentMessage;
       break;
@@ -429,6 +450,8 @@ function handleClaudeStreamEvent(run, project, ev) {
   if (ev.type === 'content_block_start') {
     const b = ev.content_block;
     if (b?.type === 'tool_use') handleClaudeToolStart(run, project, b, false);
+    // Each text block is a message of its own; without a gap they read as one run-on sentence.
+    else if (b?.type === 'text' && (run.text || run.deltaBuffer)) appendDelta(run, '\n\n');
   } else if (ev.type === 'content_block_delta') {
     const d = ev.delta;
     if (d?.type === 'text_delta' && typeof d.text === 'string') {
@@ -968,13 +991,19 @@ function launchRun(run, project, agent, prompt) {
   }
   run.child = child;
 
-  run.timeoutTimer = setTimeout(() => {
+  // Counting ticks instead of comparing clocks keeps a laptop that slept from "timing out" on waking.
+  run.timeoutTimer = setInterval(() => {
     if (run.finished) return;
-    run.timedOut = true;
+    run.silentMs += WATCHDOG_TICK_MS;
+    run.elapsedMs += WATCHDOG_TICK_MS;
+    const reason = run.silentMs >= IDLE_TIMEOUT_MS ? 'silent' : run.elapsedMs >= RUN_TIMEOUT_MS ? 'limit' : null;
+    if (!reason) return;
+    clearInterval(run.timeoutTimer);
+    run.timedOut = reason;
     run.stopRequested = true;
-    addThought(run, 'error', 'Taking too long — wrapping up the run…');
+    addThought(run, 'error', 'Wrapping up the run…');
     killProcessTree(child);
-  }, RUN_TIMEOUT_MS);
+  }, WATCHDOG_TICK_MS);
   run.timeoutTimer.unref?.();
 
   child.stdin.on('error', () => {});
@@ -988,6 +1017,7 @@ function launchRun(run, project, agent, prompt) {
   const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
   run.readline = rl;
   rl.on('line', (line) => {
+    run.silentMs = 0;
     const trimmed = line.trim();
     if (!trimmed) return;
     if (!trimmed.startsWith('{')) {
@@ -1011,6 +1041,7 @@ function launchRun(run, project, agent, prompt) {
   });
 
   child.stderr.on('data', (chunk) => {
+    run.silentMs = 0;
     run.stderrTail = `${run.stderrTail}${chunk.toString('utf8')}`.slice(-5000);
   });
 
@@ -1058,7 +1089,7 @@ function cleanErrorDetail(run, code, signal) {
 function finalizeRun(run, projectArg, agent, { code, signal }) {
   if (run.finished) return;
   run.finished = true;
-  if (run.timeoutTimer) clearTimeout(run.timeoutTimer);
+  if (run.timeoutTimer) clearInterval(run.timeoutTimer);
   if (run.readline) {
     try {
       run.readline.close();
@@ -1082,9 +1113,11 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
   let status;
   let content;
   const streamed = (run.finalText || run.text || run.lastAgentMessage || '').trim();
-  if (run.timedOut) {
+  if (run.timedOut && !run.completedNormally) {
     status = 'error';
-    content = `**${agent.firstName}'s run timed out after ${Math.round(RUN_TIMEOUT_MS / 60000)} minutes and was stopped.**\n\n${streamed ? `Partial output:\n\n${streamed.slice(-1800)}` : 'No output was produced before the timeout.'}\n\nYou can retry with a smaller task or lower reasoning effort.`;
+    const minutes = Math.round((run.timedOut === 'silent' ? IDLE_TIMEOUT_MS : RUN_TIMEOUT_MS) / 60000);
+    const why = run.timedOut === 'silent' ? `gave no sign of life for ${minutes} minutes` : `was still going after ${minutes} minutes`;
+    content = `**${agent.firstName}'s run ${why} and was stopped.**\n\n${streamed ? `Progress so far:\n\n${streamed.slice(-1800)}` : 'There was no output before that.'}\n\n${run.sessionId ? `Files already changed are kept. Send **continue** and ${agent.firstName} picks up from here.` : 'Files already changed are kept. Send the task again to retry.'}`;
   } else if (run.stopRequested && !run.completedNormally) {
     status = 'stopped';
     content = `${streamed ? `${streamed}\n\n` : ''}_Stopped by you._`;
@@ -1097,6 +1130,10 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
     const safe = detail.replace(/```/g, '``').replace(/\u0000/g, '');
     content = `**${agent.firstName}'s run hit a snag.**\n\n${friendlyError(detail, run.model.provider)}\n\n\`\`\`text\n${safe}\n\`\`\`\n\n${streamed ? `Partial output before the error:\n\n${streamed.slice(-1600)}\n\n` : ''}You can retry, switch models, or click **Fresh session** to start a clean CLI session.`;
   }
+
+  // The goal block is for the goal engine, not for people.
+  const rawContent = content;
+  if (run.goal) content = content.replace(/\[\[nexus-goal\]\][\s\S]*?(\[\[\/nexus-goal\]\]|$)/g, '').trim() || 'Decided the next step.';
 
   // Agent-to-agent relays: parse [[nexus-relay]] directives, strip them from the visible
   // answer, reserve budget and queue teammates. Auto-replies are routed back to requesters.
@@ -1162,22 +1199,36 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
     projectUpdatedAt: project.updatedAt,
   });
 
-  // Dispatch any queued relays now that this run released its lane/target.
+  try {
+    if (recordFinishedRun(project, run, message)) emitPerformance(project);
+  } catch (err) {
+    console.warn('[nexus] could not record the task report:', err.message);
+  }
+
+  // Dispatch any queued relays now that this run released its lane/target, then other waiting work.
   setImmediate(processRelayQueue);
+  setImmediate(() => {
+    try {
+      runFinished(project, run, message, rawContent);
+    } catch (err) {
+      console.warn('[nexus] could not start waiting work:', err.message);
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ */
 /* Public run API                                                      */
 /* ------------------------------------------------------------------ */
 
-export function startAgentRun(project, agentId, { message, kind = 'task', from = null, relay = null, extraInstruction = null, extraUserMessage = null }) {
+export function startAgentRun(project, agentId, { runId = newId('run'), message, kind = 'task', from = null, relay = null, goal = null, display = null, extraInstruction = null, extraUserMessage = null }) {
   const agent = agentOf(project, agentId);
   if (!agent) throw new HttpError(404, 'Unknown team member.');
   const agentState = project.agents[agentId];
   if (!agentState) throw new HttpError(404, 'Unknown team member.');
   const text = String(message ?? '').trim();
   if (!text) throw new HttpError(400, 'Write a task for your teammate first.');
-  if (text.length > 24000) throw new HttpError(400, 'That task is too long (24,000 characters max).');
+  // Goal steps carry the results of a whole round and are bounded by the goal engine.
+  if (text.length > 24000 && !goal) throw new HttpError(400, 'That task is too long (24,000 characters max).');
 
   const key = keyFor(project.id, agentId);
   if (activeRuns.has(key)) {
@@ -1212,9 +1263,10 @@ export function startAgentRun(project, agentId, { message, kind = 'task', from =
   let existingSession = agentState.sessions?.[model.provider]?.id || null;
   if (existingSession && !SESSION_RE.test(existingSession)) existingSession = null;
   let prompt = existingSession ? text : buildFreshPrompt(project, agent, text);
+  const improvement = pipDirective(project, agentId);
+  if (improvement) prompt += `\n\n# Performance improvement plan\n${improvement}`;
   if (extraInstruction) prompt += `\n\n# Team lead directive\n${extraInstruction}`;
 
-  const runId = newId('run');
   let relayMeta;
   if (relay) {
     relayMeta = {
@@ -1229,7 +1281,9 @@ export function startAgentRun(project, agentId, { message, kind = 'task', from =
     }
   } else {
     const [budget, maxDepth] =
-      kind === 'team'
+      kind === 'goal'
+        ? [0, 0] // the goal engine hands out the work itself
+        : kind === 'team'
         ? [RELAY_TEAM_BUDGET, RELAY_TEAM_DEPTH]
         : kind === 'handoff'
           ? [RELAY_HANDOFF_BUDGET, RELAY_HANDOFF_DEPTH]
@@ -1241,7 +1295,7 @@ export function startAgentRun(project, agentId, { message, kind = 'task', from =
   const userMessage = {
     id: newId('msg'),
     role: 'user',
-    content: text,
+    content: display || text,
     ts: new Date().toISOString(),
     kind,
     ...(from ? { from } : {}),
@@ -1279,7 +1333,11 @@ export function startAgentRun(project, agentId, { message, kind = 'task', from =
     usage: null,
     completedNormally: false,
     stopRequested: false,
-    timedOut: false,
+    timedOut: null,
+    silentMs: 0,
+    elapsedMs: 0,
+    task: text,
+    goal,
     finished: false,
     pendingTools: new Map(),
     toolsSeen: new Set(),
@@ -1354,7 +1412,7 @@ export function shutdownAllRuns() {
   for (const run of [...activeRuns.values()]) {
     run.stopRequested = true;
     run.finished = true;
-    if (run.timeoutTimer) clearTimeout(run.timeoutTimer);
+    if (run.timeoutTimer) clearInterval(run.timeoutTimer);
     if (run.deltaTimer) clearTimeout(run.deltaTimer);
     if (run.child) killProcessTree(run.child);
   }
@@ -1363,14 +1421,12 @@ export function shutdownAllRuns() {
   relayTrees.clear();
 }
 
-export function startHandoff(project, fromAgentId, toAgentId) {
+/** `start` decides between running now and queueing. */
+export function startHandoff(project, fromAgentId, toAgentId, start = startAgentRun) {
   const fromAgent = agentOf(project, fromAgentId);
   const toAgent = agentOf(project, toAgentId);
   if (!fromAgent || !toAgent) throw new HttpError(404, 'Unknown team member.');
   if (fromAgentId === toAgentId) throw new HttpError(400, 'Pick a different teammate for the handoff.');
-  if (getActiveRun(project.id, toAgentId)) {
-    throw new HttpError(409, `${toAgent.firstName} is already working on something.`);
-  }
   const msgs = readChats(project, fromAgentId);
   let last = null;
   for (let i = msgs.length - 1; i >= 0; i--) {
@@ -1386,7 +1442,7 @@ export function startHandoff(project, fromAgentId, toAgentId) {
   const MAX = 5200;
   const output = last.content.length > MAX ? `${last.content.slice(0, MAX)}\n…[output clipped for handoff — read the full files or ${fromAgent.firstName}'s chat for the rest]` : last.content;
   const message = `Handoff from ${fromAgent.name} (${fromAgent.role}) → ${toAgent.name} (${toAgent.role}).\n\nHere is ${fromAgent.firstName}'s latest completed output:\n\n---\n${output}\n---\n\nAs ${toAgent.role}, review this handoff and do your part for the project. Build on anything already in the workspace, produce real artifacts, and report what you changed or recommend next.`;
-  return startAgentRun(project, toAgentId, {
+  return start(project, toAgentId, {
     message,
     kind: 'handoff',
     from: { agentId: fromAgentId, name: fromAgent.name, role: fromAgent.role },
@@ -1397,12 +1453,12 @@ export function startHandoff(project, fromAgentId, toAgentId) {
  * Team task: a lead agent plans the work, does their own part, and relays concrete
  * assignments to teammates automatically (with a larger but still bounded budget).
  */
-export function startTeamTask(project, message, leadAgentId = 'pm') {
+export function startTeamTask(project, message, leadAgentId = 'pm', start = startAgentRun) {
   const text = String(message ?? '').trim();
   if (!text) throw new HttpError(400, 'Describe the team task first.');
   const leadId = agentOf(project, leadAgentId) ? leadAgentId : 'pm';
   const extraInstruction = `You are leading a TEAM TASK for the whole office. First decide which teammates genuinely add value for this request — your team directory in the brief lists every specialist on this floor, including custom employees hired by the founder. Do your own part now (think, plan, write docs), then use the [[nexus-relay]] protocol to assign concrete, self-contained tasks to the right specialists — for example: business-po for business rules, designer for visual direction and frame-by-frame UI specs, frontend for interfaces and frame players, backend for APIs/data/security, qa for test plans and verification, devops for delivery, whitehat for security review, game-designer for worlds/meshes/animations, composer for music/dialogue/direction, or any custom specialist whose skills fit. Relay only where it adds real value, set needsReply=true only when you need their result back to integrate, and finish with a concise summary of your part. The office budget allows up to ${RELAY_TEAM_BUDGET} relayed agent runs for this team task.`;
-  return startAgentRun(project, leadId, {
+  return start(project, leadId, {
     message: text,
     kind: 'team',
     extraInstruction,

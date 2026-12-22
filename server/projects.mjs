@@ -757,8 +757,18 @@ export function detectReviewTargets(project) {
       /* ignore */
     }
   };
-  const pkg = readJson(path.join(project.folder, 'package.json'), null);
-  if (pkg && pkg.scripts && typeof pkg.scripts === 'object') {
+  // The web app is often one folder down (web/, client/, apps…).
+  const folders = [project.folder];
+  try {
+    for (const entry of fs.readdirSync(project.folder, { withFileTypes: true })) {
+      if (entry.isDirectory() && !/^(\.|node_modules$)/.test(entry.name)) folders.push(path.join(project.folder, entry.name));
+    }
+  } catch {
+    /* ignore */
+  }
+  for (const folder of folders) {
+    const pkg = readJson(path.join(folder, 'package.json'), null);
+    if (!pkg?.scripts || typeof pkg.scripts !== 'object') continue;
     const devScripts = Object.entries(pkg.scripts)
       .filter(([name, cmd]) => /(dev|start|serve|preview)/i.test(name) && typeof cmd === 'string')
       .map(([, cmd]) => cmd)

@@ -7,7 +7,7 @@ import {
   buildCustomAgent,
   buildCustomAppearance,
 } from '../../shared/employees.js';
-import { JD_TEMPLATES } from '../../shared/jd-templates.js';
+import { JD_CATEGORIES, JD_TEMPLATES } from '../../shared/jd-templates.js';
 import type { AgentDef } from '../types';
 import { AgentAvatar } from './AgentAvatar';
 
@@ -225,10 +225,14 @@ export function NewEmployeeModal({ open, projectName, customCount, onClose, onCr
                     aria-label="Job description template"
                   >
                     <option value="">Start from scratch…</option>
-                    {JD_TEMPLATES.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.role} — {(t as { coreRoleId?: string }).coreRoleId ? 'core team JD' : 'specialist JD'}
-                      </option>
+                    {JD_CATEGORIES.map((category) => (
+                      <optgroup key={category} label={category}>
+                        {JD_TEMPLATES.filter((t) => t.category === category).map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.role}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                   <span className="select-wrap__chev">▾</span>

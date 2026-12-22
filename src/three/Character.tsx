@@ -3,7 +3,9 @@ import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type { AgentDef } from '../types';
+import { Forearm, Head, Shoe, Torso, UpperArm } from './CharacterParts';
 import { CHAR_LOCAL } from './layout';
+import { StaticBatch } from './StaticBatch';
 
 type CharacterProps = {
   agent: AgentDef;
@@ -19,17 +21,37 @@ const ELBOW_X = -0.52;
 const ARM_Z = 0.15;
 const HEAD_Y = 1.03;
 
+/** Fine strands for every hairstyle: one shared bump texture, made on first use. */
+let hairBumpTexture: THREE.CanvasTexture | null = null;
+function hairBump() {
+  if (hairBumpTexture) return hairBumpTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 64);
+  for (let x = 0; x < 256; x += 2) {
+    const v = Math.round(128 + Math.sin(x * 1.9) * 46 + Math.sin(x * 0.37) * 50);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(x, 0, 2, 64);
+  }
+  hairBumpTexture = new THREE.CanvasTexture(canvas);
+  hairBumpTexture.wrapS = hairBumpTexture.wrapT = THREE.RepeatWrapping;
+  return hairBumpTexture;
+}
+
 export function Hair({ style, color }: { style: string; color: string }) {
-  const mat = <meshStandardMaterial color={color} roughness={0.82} flatShading />;
+  const mat = <meshStandardMaterial color={color} roughness={0.56} bumpMap={hairBump()} bumpScale={1.6} />;
   const baseCap = (
     <mesh position={[0, 0.055, -0.025]} rotation={[-0.15, 0, 0]} castShadow>
-      <sphereGeometry args={[0.352, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+      <sphereGeometry args={[0.352, 30, 18, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
       {mat}
     </mesh>
   );
   const backVolume = (
     <mesh position={[0, 0.015, -0.085]} scale={[1.02, 0.96, 0.86]} castShadow>
-      <sphereGeometry args={[0.345, 12, 9]} />
+      <sphereGeometry args={[0.345, 26, 18]} />
       {mat}
     </mesh>
   );
@@ -39,11 +61,11 @@ export function Hair({ style, color }: { style: string; color: string }) {
       return (
         <group>
           <mesh position={[0, 0.08, -0.02]} rotation={[-0.14, 0, 0]} castShadow>
-            <sphereGeometry args={[0.342, 12, 9, 0, Math.PI * 2, 0, Math.PI * 0.47]} />
+            <sphereGeometry args={[0.342, 30, 16, 0, Math.PI * 2, 0, Math.PI * 0.47]} />
             {mat}
           </mesh>
           <mesh position={[0, 0.245, 0.02]} scale={[0.86, 0.34, 0.9]} castShadow>
-            <icosahedronGeometry args={[0.34, 1]} />
+            <icosahedronGeometry args={[0.34, 5]} />
             {mat}
           </mesh>
         </group>
@@ -54,7 +76,7 @@ export function Hair({ style, color }: { style: string; color: string }) {
           {baseCap}
           {backVolume}
           <mesh position={[-0.07, 0.255, 0.185]} rotation={[0.12, 0.1, 0.22]} scale={[0.38, 0.16, 0.25]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           <RoundedBox args={[0.085, 0.2, 0.14]} radius={0.035} smoothness={2} position={[-0.305, 0.04, 0.07]} castShadow>
@@ -68,7 +90,7 @@ export function Hair({ style, color }: { style: string; color: string }) {
           {baseCap}
           {backVolume}
           <mesh position={[0.06, 0.245, 0.17]} rotation={[0.15, -0.1, -0.2]} scale={[0.4, 0.14, 0.24]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           <RoundedBox args={[0.07, 0.17, 0.16]} radius={0.03} smoothness={2} position={[0.305, 0.03, 0.05]} castShadow>
@@ -83,24 +105,24 @@ export function Hair({ style, color }: { style: string; color: string }) {
           {backVolume}
           {/* Shoulder-length wavy locks */}
           <mesh position={[-0.275, -0.12, 0.02]} scale={[0.17, 0.4, 0.27]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           <mesh position={[0.275, -0.12, 0.02]} scale={[0.17, 0.4, 0.27]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           <mesh position={[-0.3, -0.34, -0.04]} scale={[0.16, 0.22, 0.22]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           <mesh position={[0.3, -0.34, -0.04]} scale={[0.16, 0.22, 0.22]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           {/* Side-swept fringe */}
           <mesh position={[-0.03, 0.23, 0.2]} rotation={[0.1, 0.05, 0.3]} scale={[0.38, 0.18, 0.23]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
         </group>
@@ -111,24 +133,24 @@ export function Hair({ style, color }: { style: string; color: string }) {
           {baseCap}
           {backVolume}
           <mesh position={[-0.285, -0.08, 0.0]} scale={[0.16, 0.36, 0.27]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           <mesh position={[0.285, -0.08, 0.0]} scale={[0.16, 0.36, 0.27]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           {/* Blunt bangs */}
           <mesh position={[-0.13, 0.2, 0.235]} scale={[0.2, 0.145, 0.15]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           <mesh position={[0.08, 0.205, 0.24]} scale={[0.22, 0.14, 0.15]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           <mesh position={[0.24, 0.19, 0.19]} rotation={[0, 0, -0.35]} scale={[0.14, 0.17, 0.15]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
         </group>
@@ -139,7 +161,7 @@ export function Hair({ style, color }: { style: string; color: string }) {
           {baseCap}
           {backVolume}
           <mesh position={[-0.02, 0.23, 0.2]} rotation={[0.12, 0, 0.28]} scale={[0.38, 0.16, 0.22]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
           {/* Chunky braid resting over her right shoulder */}
@@ -150,7 +172,7 @@ export function Hair({ style, color }: { style: string; color: string }) {
               scale={[0.105 - i * 0.008, 0.125 - i * 0.006, 0.1 - i * 0.008]}
               castShadow
             >
-              <icosahedronGeometry args={[1, 1]} />
+              <icosahedronGeometry args={[1, 4]} />
               {mat}
             </mesh>
           ))}
@@ -166,15 +188,15 @@ export function Hair({ style, color }: { style: string; color: string }) {
           {baseCap}
           {backVolume}
           <mesh position={[0.03, 0.31, -0.16]} castShadow>
-            <icosahedronGeometry args={[0.155, 1]} />
+            <icosahedronGeometry args={[0.155, 4]} />
             {mat}
           </mesh>
           <mesh position={[0.02, 0.275, -0.15]} rotation={[0.3, 0, 0]}>
-            <torusGeometry args={[0.105, 0.028, 6, 14]} />
+            <torusGeometry args={[0.105, 0.028, 10, 22]} />
             {mat}
           </mesh>
           <mesh position={[-0.02, 0.235, 0.19]} rotation={[0.12, 0, 0.22]} scale={[0.37, 0.14, 0.21]} castShadow>
-            <icosahedronGeometry args={[0.5, 1]} />
+            <icosahedronGeometry args={[0.5, 4]} />
             {mat}
           </mesh>
         </group>
@@ -223,7 +245,7 @@ export function Hair({ style, color }: { style: string; color: string }) {
           {backVolume}
           {puffs.map(([x, y, z, r], i) => (
             <mesh key={i} position={[x, y, z]} castShadow>
-              <icosahedronGeometry args={[r, 1]} />
+              <icosahedronGeometry args={[r, 4]} />
               {mat}
             </mesh>
           ))}
@@ -244,17 +266,17 @@ export function Headphones({ color, accent }: { color: string; accent: string })
   return (
     <group>
       <mesh position={[0, 0.03, 0]} castShadow>
-        <torusGeometry args={[0.375, 0.042, 8, 26, Math.PI]} />
+        <torusGeometry args={[0.375, 0.036, 12, 36, Math.PI]} />
         <meshStandardMaterial color={color} roughness={0.45} metalness={0.2} />
       </mesh>
       {[-0.36, 0.36].map((x) => (
         <group key={x} position={[x, 0.01, 0]}>
           <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.116, 0.116, 0.1, 14]} />
+            <cylinderGeometry args={[0.112, 0.112, 0.1, 26]} />
             <meshStandardMaterial color={color} roughness={0.45} metalness={0.2} />
           </mesh>
-          <mesh position={[x > 0 ? 0.052 : -0.052, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <torusGeometry args={[0.078, 0.018, 6, 18]} />
+          <mesh position={[x > 0 ? 0.052 : -0.052, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+            <torusGeometry args={[0.078, 0.016, 8, 24]} />
             <meshStandardMaterial color={accent} roughness={0.4} metalness={0.25} />
           </mesh>
         </group>
@@ -391,6 +413,7 @@ export function Character({ agent, working, selected, fired = false, away = fals
 
       {/* ---------- Office chair ---------- */}
       <group position={[0, 0, 0.03]}>
+        <StaticBatch>
         <mesh position={[0, 0.25, 0]} castShadow>
           <cylinderGeometry args={[0.055, 0.065, 0.38, 10]} />
           <meshStandardMaterial color="#2d3943" roughness={0.45} metalness={0.35} />
@@ -429,9 +452,11 @@ export function Character({ agent, working, selected, fired = false, away = fals
             </RoundedBox>
           </group>
         ))}
+        </StaticBatch>
       </group>
 
       <group ref={avatarRef} visible={!away}>
+      <StaticBatch>
       {/* ---------- Legs & pelvis (static on seat) ---------- */}
       <RoundedBox args={[0.6, 0.24, 0.48]} radius={0.1} smoothness={3} position={[0, 0.75, 0.0]} castShadow>
         <meshStandardMaterial color={a.pants} roughness={0.86} />
@@ -442,104 +467,29 @@ export function Character({ agent, working, selected, fired = false, away = fals
             <meshStandardMaterial color={a.pants} roughness={0.86} />
           </RoundedBox>
           <mesh position={[x, 0.36, 0.52]} castShadow>
-            <cylinderGeometry args={[0.092, 0.078, 0.56, 8]} />
+            <cylinderGeometry args={[0.1, 0.08, 0.56, 16]} />
             <meshStandardMaterial color={a.pants} roughness={0.88} />
           </mesh>
-          <RoundedBox args={[0.19, 0.11, 0.33]} radius={0.05} smoothness={2} position={[x, 0.085, 0.63]} castShadow>
-            <meshStandardMaterial color="#f1ede6" roughness={0.7} />
-          </RoundedBox>
+          <group position={[x, 0.085, 0.6]}>
+            <Shoe accent={a.accent} />
+          </group>
         </group>
       ))}
+      </StaticBatch>
 
       {/* ---------- Upper body (pivots at waist) ---------- */}
       <group ref={bodyRef} position={[0, 0.82, -0.02]}>
-        {/* Torso */}
-        <RoundedBox args={[0.7, 0.72, 0.44]} radius={0.18} smoothness={4} position={[0, 0.36, 0]} castShadow>
-          <meshStandardMaterial color={a.outfit} roughness={0.84} />
-        </RoundedBox>
-        {/* Outfit details */}
-        {a.hoodie ? (
-          <>
-            <RoundedBox args={[0.44, 0.18, 0.24]} radius={0.085} smoothness={3} position={[0, 0.67, -0.19]} castShadow>
-              <meshStandardMaterial color={a.outfitAlt} roughness={0.86} />
-            </RoundedBox>
-            <RoundedBox args={[0.3, 0.16, 0.04]} radius={0.03} smoothness={2} position={[0, 0.2, 0.215]}>
-              <meshStandardMaterial color={a.outfitAlt} roughness={0.88} />
-            </RoundedBox>
-            {[-0.07, 0.07].map((x) => (
-              <mesh key={x} position={[x, 0.5, 0.228]} rotation={[0, 0, x > 0 ? -0.12 : 0.12]}>
-                <cylinderGeometry args={[0.012, 0.012, 0.24, 5]} />
-                <meshStandardMaterial color="#f5efe4" roughness={0.7} />
-              </mesh>
-            ))}
-          </>
-        ) : (
-          <RoundedBox args={[0.26, 0.07, 0.3]} radius={0.035} smoothness={2} position={[0, 0.69, 0.01]} castShadow>
-            <meshStandardMaterial color={a.outfitAlt} roughness={0.8} />
-          </RoundedBox>
-        )}
-        {/* Button placket */}
-        {!a.hoodie && (
-          <mesh position={[0, 0.44, 0.222]}>
-            <boxGeometry args={[0.032, 0.38, 0.02]} />
-            <meshStandardMaterial color={a.outfitAlt} roughness={0.8} />
-          </mesh>
-        )}
-        {/* Lanyard + badge */}
-        {a.lanyard && (
-          <group>
-            {[-0.11, 0.11].map((x) => (
-              <mesh key={x} position={[x * 0.82, 0.58, 0.228]} rotation={[0, 0, x > 0 ? -0.1 : 0.1]}>
-                <boxGeometry args={[0.026, 0.3, 0.015]} />
-                <meshStandardMaterial color={a.accent} roughness={0.55} />
-              </mesh>
-            ))}
-            <RoundedBox args={[0.13, 0.16, 0.024]} radius={0.02} smoothness={2} position={[0, 0.4, 0.233]}>
-              <meshStandardMaterial color="#fbf8f2" roughness={0.5} />
-            </RoundedBox>
-            <mesh position={[0, 0.4, 0.247]}>
-              <boxGeometry args={[0.085, 0.026, 0.008]} />
-              <meshStandardMaterial color={a.accent} roughness={0.5} />
-            </mesh>
-          </group>
-        )}
+        <Torso a={a} />
 
         {/* Neck */}
         <mesh position={[0, 0.77, 0.02]} castShadow>
-          <cylinderGeometry args={[0.105, 0.118, 0.17, 10]} />
+          <cylinderGeometry args={[0.1, 0.115, 0.2, 18]} />
           <meshStandardMaterial color={skinShade} roughness={0.8} />
         </mesh>
 
         {/* ---------- Head ---------- */}
         <group ref={headRef} position={[0, HEAD_Y, 0.055]}>
-          {/* Head */}
-          <mesh castShadow>
-            <icosahedronGeometry args={[0.325, 2]} />
-            <meshStandardMaterial color={a.skin} roughness={0.78} flatShading />
-          </mesh>
-          {/* Ears */}
-          {[-0.325, 0.325].map((x) => (
-            <mesh key={x} position={[x, -0.015, 0.0]} scale={[0.5, 1, 0.82]}>
-              <sphereGeometry args={[0.085, 8, 6]} />
-              <meshStandardMaterial color={skinShade} roughness={0.82} flatShading />
-            </mesh>
-          ))}
-
-          {/* Eyes (blink via group scale) */}
-          <group ref={eyesRef}>
-            {[-0.118, 0.118].map((x) => (
-              <group key={x} position={[x, 0.025, 0.287]}>
-                <mesh>
-                  <sphereGeometry args={[0.047, 10, 8]} />
-                  <meshStandardMaterial color="#1d1b22" roughness={0.22} />
-                </mesh>
-                <mesh position={[0.014, 0.017, 0.036]}>
-                  <sphereGeometry args={[0.014, 6, 5]} />
-                  <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.5} roughness={0.2} />
-                </mesh>
-              </group>
-            ))}
-          </group>
+          <Head a={a} skinShade={skinShade} eyesRef={eyesRef} sad={fired} headphoneColor={headphoneColor}>
           {/* Tears (animated when fired) */}
           {fired && (
             <group ref={tearsRef}>
@@ -560,141 +510,21 @@ export function Character({ agent, working, selected, fired = false, away = fals
               ))}
             </group>
           )}
-          {/* Eyebrows */}
-          {[-0.118, 0.118].map((x) => (
-            <mesh key={x} position={[x, 0.132, 0.288]} rotation={[0, 0, x > 0 ? -0.1 : 0.1]}>
-              <boxGeometry args={[0.095, 0.024, 0.025]} />
-              <meshStandardMaterial color={a.hair} roughness={0.85} />
-            </mesh>
-          ))}
-          {/* Nose */}
-          <mesh position={[0, -0.035, 0.327]} rotation={[Math.PI / 2, 0, 0]} scale={[0.8, 1, 0.75]} castShadow>
-            <coneGeometry args={[0.052, 0.115, 4]} />
-            <meshStandardMaterial color={skinShade} roughness={0.8} flatShading />
-          </mesh>
-          {/* Mouth */}
-          <mesh position={[0, -0.142, 0.302]} scale={[1, 0.4, 0.5]}>
-            <sphereGeometry args={[0.086, 12, 8]} />
-            <meshStandardMaterial color="#7d4039" roughness={0.65} />
-          </mesh>
-
-          {/* Glasses */}
-          {a.glasses && (
-            <group>
-              {[-0.118, 0.118].map((x) => (
-                <mesh key={x} position={[x, 0.025, 0.315]}>
-                  <torusGeometry args={[0.086, 0.016, 6, 20]} />
-                  <meshStandardMaterial color="#1c242c" roughness={0.4} metalness={0.3} />
-                </mesh>
-              ))}
-              <mesh position={[0, 0.032, 0.322]}>
-                <boxGeometry args={[0.07, 0.018, 0.018]} />
-                <meshStandardMaterial color="#1c242c" roughness={0.4} metalness={0.3} />
-              </mesh>
-              {[-0.2, 0.2].map((x) => (
-                <mesh key={x} position={[x, 0.03, 0.2]} rotation={[0, Math.PI / 2, 0]}>
-                  <boxGeometry args={[0.03, 0.02, 0.24]} />
-                  <meshStandardMaterial color="#1c242c" roughness={0.4} metalness={0.3} />
-                </mesh>
-              ))}
-            </group>
-          )}
-
-          {/* Beard */}
-          {a.beard && (
-            <group>
-              <RoundedBox args={[0.3, 0.14, 0.17]} radius={0.06} smoothness={3} position={[0, -0.265, 0.17]} castShadow>
-                <meshStandardMaterial color={a.hair} roughness={0.9} />
-              </RoundedBox>
-              <mesh position={[0, -0.075, 0.312]}>
-                <boxGeometry args={[0.16, 0.038, 0.035]} />
-                <meshStandardMaterial color={a.hair} roughness={0.9} />
-              </mesh>
-              {[-0.295, 0.295].map((x) => (
-                <mesh key={x} position={[x, -0.12, 0.1]}>
-                  <boxGeometry args={[0.055, 0.26, 0.17]} />
-                  <meshStandardMaterial color={a.hair} roughness={0.9} />
-                </mesh>
-              ))}
-            </group>
-          )}
-
-          {/* Hair */}
-          <Hair style={a.hairStyle} color={a.hair} />
-
-          {/* Cap */}
-          {a.cap && (
-            <group rotation={[-0.06, 0, 0]}>
-              <mesh position={[0, 0.255, 0.01]} castShadow>
-                <cylinderGeometry args={[0.29, 0.335, 0.16, 14]} />
-                <meshStandardMaterial color={a.outfitAlt} roughness={0.82} flatShading />
-              </mesh>
-              <mesh position={[0, 0.335, 0.0]} castShadow>
-                <sphereGeometry args={[0.295, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42]} />
-                <meshStandardMaterial color={a.outfitAlt} roughness={0.82} flatShading />
-              </mesh>
-              <RoundedBox args={[0.5, 0.045, 0.3]} radius={0.06} smoothness={2} position={[0, 0.195, 0.3]} castShadow>
-                <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-              </RoundedBox>
-              <mesh position={[0, 0.425, 0]}>
-                <sphereGeometry args={[0.035, 8, 6]} />
-                <meshStandardMaterial color={a.accent} roughness={0.5} />
-              </mesh>
-            </group>
-          )}
-
-          {/* Headphones */}
-          {a.headphones && <Headphones color={headphoneColor} accent={a.accent} />}
+          </Head>
         </group>
 
         {/* ---------- Arms ---------- */}
         {/* Left arm (character's right on screen? +x is character's left, irrelevant) */}
         <group ref={leftArmRef} position={[-0.43, 0.61, 0.02]} rotation={[UPPER_X, 0, ARM_Z]}>
-          <mesh position={[0, -0.21, 0]} castShadow>
-            <cylinderGeometry args={[0.1, 0.115, 0.44, 9]} />
-            <meshStandardMaterial color={a.outfit} roughness={0.84} />
-          </mesh>
-          <mesh position={[0, -0.42, 0]}>
-            <sphereGeometry args={[0.102, 9, 7]} />
-            <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-          </mesh>
+          <UpperArm a={a} />
           <group ref={leftElbowRef} position={[0, -0.42, 0]} rotation={[ELBOW_X, 0, 0]}>
-            <mesh position={[0, -0.25, 0]} castShadow>
-              <cylinderGeometry args={[0.08, 0.098, 0.5, 9]} />
-              <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-            </mesh>
-            <mesh position={[0, -0.49, 0]}>
-              <cylinderGeometry args={[0.072, 0.072, 0.055, 8]} />
-              <meshStandardMaterial color="#f6f1e8" roughness={0.7} />
-            </mesh>
-            <mesh position={[0, -0.55, 0]} scale={[0.95, 0.58, 1.12]} castShadow>
-              <icosahedronGeometry args={[0.105, 1]} />
-              <meshStandardMaterial color={a.skin} roughness={0.78} flatShading />
-            </mesh>
+            <Forearm a={a} side="left" />
           </group>
         </group>
         <group ref={rightArmRef} position={[0.43, 0.61, 0.02]} rotation={[UPPER_X, 0, -ARM_Z]}>
-          <mesh position={[0, -0.21, 0]} castShadow>
-            <cylinderGeometry args={[0.1, 0.115, 0.44, 9]} />
-            <meshStandardMaterial color={a.outfit} roughness={0.84} />
-          </mesh>
-          <mesh position={[0, -0.42, 0]}>
-            <sphereGeometry args={[0.102, 9, 7]} />
-            <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-          </mesh>
+          <UpperArm a={a} />
           <group ref={rightElbowRef} position={[0, -0.42, 0]} rotation={[ELBOW_X, 0, 0]}>
-            <mesh position={[0, -0.25, 0]} castShadow>
-              <cylinderGeometry args={[0.08, 0.098, 0.5, 9]} />
-              <meshStandardMaterial color={a.outfitAlt} roughness={0.84} />
-            </mesh>
-            <mesh position={[0, -0.49, 0]}>
-              <cylinderGeometry args={[0.072, 0.072, 0.055, 8]} />
-              <meshStandardMaterial color="#f6f1e8" roughness={0.7} />
-            </mesh>
-            <mesh position={[0, -0.55, 0]} scale={[0.95, 0.58, 1.12]} castShadow>
-              <icosahedronGeometry args={[0.105, 1]} />
-              <meshStandardMaterial color={a.skin} roughness={0.78} flatShading />
-            </mesh>
+            <Forearm a={a} side="right" />
           </group>
         </group>
       </group>

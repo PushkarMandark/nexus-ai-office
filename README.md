@@ -275,6 +275,18 @@ Agents don't freeze like statues between tasks. When an agent is idle for a litt
   <img src="docs/screenshots/09-idle-breaks.png" alt="Agents on water, tea, lunch and nap breaks at the break corner" width="100%" />
 </p>
 
+### Team goals
+
+**Goal** gives the whole office one target. The team lead turns it into criteria that can be checked, hands out work to everybody whose skills help, reviews each round and carries on until all criteria are met. A second person then checks the result independently before the goal counts as reached. The team pauses and asks you when it needs a decision, makes no progress for 4 rounds, or has worked 25 rounds (`NEXUS_GOAL_MAX_ROUNDS`). A goal uses your CLI plan while it runs.
+
+### Task queue
+
+Keep giving tasks to a busy agent: they wait under **Up next** (up to 20) and start by themselves, also after a restart. After a failed or stopped task the queue waits until you press **Continue** or send something new.
+
+### Feedback, ratings and appraisal
+
+Every finished task opens a report with three questions. All "yes" gives a rating (good 4, great 4.5, outstanding 5, minus 0.75 per correction); any "no" sends the work back with your comment. After each month, a $1,000,000 play-money pool is shared on a 10/20/40/20/10 curve. An average below 3 starts an improvement plan, which ends at 3.5.
+
 ### 9. Thought clouds & work log — zero extra tokens
 
 Nexus never calls a model to generate progress messages. Instead it maps real CLI events:
@@ -406,7 +418,8 @@ All of them are written to be discoverable by **Frame Studio** automatically. Th
 | Environment variable | Default | Description |
 | --- | --- | --- |
 | `NEXUS_MAX_CONCURRENCY` | `5` | Max agents working simultaneously across the office |
-| `NEXUS_RUN_TIMEOUT_MS` | `1200000` (20 min) | Per-run timeout |
+| `NEXUS_IDLE_TIMEOUT_MS` | `1800000` (30 min) | Stops a run whose CLI has printed nothing for this long |
+| `NEXUS_RUN_TIMEOUT_MS` | `14400000` (4 h) | Longest a run may take in total |
 | `NEXUS_RELAY_MAX_RUNS` | `4` | Relayed runs allowed from a normal task |
 | `NEXUS_RELAY_MAX_DEPTH` | `3` | Relay chain depth for normal tasks |
 | `NEXUS_RELAY_HANDOFF_RUNS` | `3` | Relay budget after a manual handoff |

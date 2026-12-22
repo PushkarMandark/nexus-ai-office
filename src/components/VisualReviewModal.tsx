@@ -13,7 +13,7 @@ type VisualReviewModalProps = {
 };
 
 export function VisualReviewModal({ open, project, agent, contextText = '', onClose, onNotify }: VisualReviewModalProps) {
-  const [targets, setTargets] = useState<string[]>([]);
+  const [targets, setTargets] = useState<Array<{ url: string; running: boolean }>>([]);
   const [url, setUrl] = useState('http://localhost:5173');
   const [loadingTargets, setLoadingTargets] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -27,9 +27,12 @@ export function VisualReviewModal({ open, project, agent, contextText = '', onCl
       const res = await api.reviewTargets(project.id);
       setTargets(res.targets);
       const saved = window.localStorage.getItem(storageKey);
-      setUrl((prev) => saved || res.targets[0] || prev || 'http://localhost:5173');
+      // Last time's address may be another project's app by now: use it only while it is a live suggestion.
+      const live = res.targets.filter((t) => t.running).map((t) => t.url);
+      const savedIsLive = live.some((t) => saved?.startsWith(t));
+      setUrl((prev) => (savedIsLive ? saved : live[0] || saved || res.targets[0]?.url || prev) || 'http://localhost:5173');
     } catch {
-      setTargets(['http://localhost:5173', 'http://localhost:3000']);
+      setTargets([]);
     } finally {
       setLoadingTargets(false);
     }
@@ -73,6 +76,7 @@ export function VisualReviewModal({ open, project, agent, contextText = '', onCl
     setBusy(true);
     setError('');
     try {
+      await api.reviewCheck(project.id, clean);
       const res = await window.nexus.openReview({
         projectId: project.id,
         agentId: agent.id,
@@ -158,20 +162,21 @@ export function VisualReviewModal({ open, project, agent, contextText = '', onCl
           </label>
           {targets.length > 0 && (
             <div className="review-targets">
-              <span>Detected apps / likely ports:</span>
+              <span>Apps of this project:</span>
               <div>
                 {targets.map((t) => (
                   <button
-                    key={t}
+                    key={t.url}
                     type="button"
-                    className={`review-target${url.trim() === t ? ' is-active' : ''}`}
+                    className={`review-target${url.trim() === t.url ? ' is-active' : ''}`}
                     onClick={() => {
-                      setUrl(t);
+                      setUrl(t.url);
                       setError('');
                     }}
                     disabled={busy}
                   >
-                    {t}
+                    {t.url}
+                    {t.running ? ' · running' : ' · not running'}
                   </button>
                 ))}
               </div>

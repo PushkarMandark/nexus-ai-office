@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -13,7 +14,6 @@ import {
   agentOf,
   createProject,
   deleteProject,
-  detectReviewTargets,
   fireEmployee,
   getAllChats,
   getProject,
@@ -29,12 +29,18 @@ import {
   updateProjectMeta,
   getStoragePaths as paths,
 } from './projects.mjs';
+import { controlGoal, forgetGoal, getGoal, onRunFinished, pumpGoal, reopenGoal, startGoal } from './goals.mjs';
+import { dropQueue, holdQueueAfter, pumpQueues, removeQueued, resumeQueue, runOrQueue } from './queue.mjs';
+import { checkReviewUrl, reviewTargets } from './review-check.mjs';
+import { forgetPerformance, performanceView, settleMonths, skipReview, submitFeedback } from './performance.mjs';
 import {
   clearRelaysForProject,
+  emitPerformance,
   getActiveRun,
   getActiveRunsForProject,
   getWorkingCount,
   initRunManager,
+  onEveryRunFinished,
   shutdownAllRuns,
   startAgentRun,
   startHandoff,
@@ -116,6 +122,13 @@ function createSseHub() {
   heartbeat.unref?.();
 
   return { subscribe, broadcast, closeProject, closeAll, heartbeat };
+}
+
+/** Send a task back. Its run id is fixed up front, so that the report finds it even when it has to queue first. */
+function startRework(project, agentId, message) {
+  const runId = `run_${crypto.randomBytes(5).toString('hex')}`;
+  runOrQueue(project, agentId, { runId, message, kind: 'rework' }, { first: true });
+  return runId;
 }
 
 function openFolderNative(folder) {
@@ -212,6 +225,40 @@ export async function startNexusServer({
   initProjectStore({ appRoot: APP_ROOT, storageDir: effectiveStorage });
   const sse = createSseHub();
   initRunManager({ broadcast: sse.broadcast });
+  // A free lane can serve anybody, so every project gets a look: the founder's own tasks first, then goals.
+  const startWaitingWork = () => {
+    const projects = [];
+    for (const { id } of listProjects()) {
+      try {
+        projects.push(getProject(id));
+      } catch (err) {
+        console.warn('[nexus] skipped a project with waiting work:', err.message);
+      }
+    }
+    pumpQueues(projects);
+    projects.forEach(pumpGoal);
+  };
+  onEveryRunFinished((project, run, message, rawContent) => {
+    onRunFinished(project, run, message, rawContent);
+    holdQueueAfter(project, run, message);
+    startWaitingWork();
+  });
+
+  // Appraisals settle by themselves when a month ends, also while the app stays open.
+  const settleAll = () => {
+    for (const { id } of listProjects()) {
+      try {
+        const project = getProject(id);
+        if (settleMonths(project)) emitPerformance(project);
+      } catch (err) {
+        console.warn('[nexus] could not settle appraisals:', err.message);
+      }
+    }
+  };
+  settleAll();
+  // Work that was waiting when the app closed goes on by itself once the CLIs have been found.
+  setTimeout(startWaitingWork, 4000).unref();
+  setInterval(settleAll, 15 * 60 * 1000).unref();
 
   const app = express();
   app.disable('x-powered-by');
@@ -317,6 +364,8 @@ export async function startNexusServer({
     clearRelaysForProject(project.id);
     stopRunsForProject(project.id);
     deleteProject(project.id);
+    forgetPerformance(project.id);
+    forgetGoal(project.id);
     sse.closeProject(project.id);
     res.json({ ok: true, removedId: project.id, folder: project.folder });
   });
@@ -338,7 +387,9 @@ export async function startNexusServer({
     if (getActiveRun(project.id, agentId)) {
       throw new HttpError(409, 'Stop this employee’s current run before letting them go.');
     }
+    const queue = project.agents[agentId]?.queue || [];
     const result = fireEmployee(project, agentId);
+    dropQueue(project, agentId, queue);
     res.json({
       project,
       firedAgent: result.agent,
@@ -348,9 +399,13 @@ export async function startNexusServer({
     });
   });
 
-  app.get('/api/projects/:id/review-targets', (req, res) => {
-    const project = getProject(req.params.id);
-    res.json({ targets: detectReviewTargets(project) });
+  app.get('/api/projects/:id/review-targets', async (req, res) => {
+    res.json({ targets: await reviewTargets(getProject(req.params.id)) });
+  });
+
+  app.post('/api/projects/:id/review-check', async (req, res) => {
+    await checkReviewUrl(getProject(req.params.id), req.body?.url);
+    res.json({ ok: true });
   });
 
   app.post('/api/projects/:id/frontend-feedback', (req, res) => {
@@ -364,9 +419,6 @@ export async function startNexusServer({
     if (description.length > 4000) throw new HttpError(400, 'Feedback description must be 4,000 characters or fewer.');
     const url = String(body.url || '').trim();
     if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'Visual feedback needs a valid local app URL (http/https).');
-    if (getActiveRun(project.id, agentId)) {
-      throw new HttpError(409, `${agent.firstName} is already working on something. Wait for the current run to finish, then send the marked issue.`);
-    }
     const rect = body.rect && typeof body.rect === 'object' ? body.rect : null;
     const element = body.element && typeof body.element === 'object' ? body.element : null;
     const context = String(body.context || '').trim().slice(0, 2000);
@@ -423,7 +475,7 @@ export async function startNexusServer({
         rect: hasRect ? { x: rx[0], y: rx[1], width: rx[2], height: rx[3] } : null,
       },
     };
-    const result = startAgentRun(project, agentId, {
+    const result = runOrQueue(project, agentId, {
       message: lines.filter(Boolean).join('\n\n'),
       kind: 'visual',
       extraUserMessage,
@@ -449,11 +501,22 @@ export async function startNexusServer({
   /* ----------------------------- runs ----------------------------- */
   app.post('/api/projects/:id/agents/:agentId/run', (req, res) => {
     const project = getProject(req.params.id);
-    const result = startAgentRun(project, req.params.agentId, {
+    const result = runOrQueue(project, req.params.agentId, {
       message: req.body?.message,
       kind: 'task',
     });
     res.status(202).json(result);
+  });
+
+  app.post('/api/projects/:id/agents/:agentId/queue/resume', (req, res) => {
+    resumeQueue(getProject(req.params.id), req.params.agentId);
+    startWaitingWork();
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/projects/:id/agents/:agentId/queue/:itemId', (req, res) => {
+    removeQueued(getProject(req.params.id), req.params.agentId, req.params.itemId);
+    res.json({ ok: true });
   });
 
   app.post('/api/projects/:id/agents/:agentId/stop', (req, res) => {
@@ -472,17 +535,52 @@ export async function startNexusServer({
     res.json(result);
   });
 
+  /* ------------------------- performance -------------------------- */
+  app.get('/api/projects/:id/performance', (req, res) => {
+    const project = getProject(req.params.id);
+    settleMonths(project);
+    res.json({ performance: performanceView(project) });
+  });
+
+  app.post('/api/projects/:id/reviews/:reviewId', (req, res) => {
+    const project = getProject(req.params.id);
+    // Close last month first, so that a rating given just after midnight lands in the new one.
+    settleMonths(project);
+    if (req.body?.skip === true) skipReview(project, req.params.reviewId);
+    else {
+      submitFeedback(project, req.params.reviewId, req.body, {
+        startRework: (agentId, message, review, comment) =>
+          review.kind === 'goal'
+            ? reopenGoal(project, review.goalId, comment)
+            : startRework(project, agentId, message),
+      });
+    }
+    emitPerformance(project);
+    res.json({ performance: performanceView(project) });
+  });
+
+  /* ------------------------------ goal ----------------------------- */
+  app.get('/api/projects/:id/goal', (req, res) => {
+    res.json({ goal: getGoal(getProject(req.params.id)) });
+  });
+
+  app.post('/api/projects/:id/goal', (req, res) => {
+    const project = getProject(req.params.id);
+    const body = req.body || {};
+    res.json({ goal: body.action ? controlGoal(project, body) : startGoal(project, body) });
+  });
+
   app.post('/api/projects/:id/handoff', (req, res) => {
     const project = getProject(req.params.id);
     const { fromAgentId, toAgentId } = req.body || {};
-    const result = startHandoff(project, fromAgentId, toAgentId);
+    const result = startHandoff(project, fromAgentId, toAgentId, runOrQueue);
     res.status(202).json(result);
   });
 
   app.post('/api/projects/:id/team-task', (req, res) => {
     const project = getProject(req.params.id);
     const { message, leadAgentId } = req.body || {};
-    const result = startTeamTask(project, message, leadAgentId || 'pm');
+    const result = startTeamTask(project, message, leadAgentId || 'pm', runOrQueue);
     res.status(202).json(result);
   });
 

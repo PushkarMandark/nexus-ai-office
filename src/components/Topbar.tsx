@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Check, Clapperboard, Copy, FolderOpen, House, Network, Orbit, PanelLeftOpen, Tags } from 'lucide-react';
-import type { Project } from '../types';
+import { Check, Clapperboard, Copy, FolderOpen, House, Network, Orbit, PanelLeftOpen, Tags, Target, TrendingUp } from 'lucide-react';
+import type { Goal, Project } from '../types';
 
 type TopbarProps = {
   project: Project | null;
@@ -19,6 +19,10 @@ type TopbarProps = {
   onCopyPath: () => Promise<void> | void;
   onTeamTask: () => void;
   onOpenFrames: () => void;
+  goal: Goal | null;
+  onOpenGoal: () => void;
+  waitingCount: number;
+  onOpenPerformance: () => void;
 };
 
 export function Topbar({
@@ -38,6 +42,10 @@ export function Topbar({
   onCopyPath,
   onTeamTask,
   onOpenFrames,
+  goal,
+  onOpenGoal,
+  waitingCount,
+  onOpenPerformance,
 }: TopbarProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
@@ -128,6 +136,17 @@ export function Topbar({
           </div>
           <button
             type="button"
+            className={`tool-btn tool-btn--team${goal?.status === 'paused' ? ' is-waiting' : ''}`}
+            onClick={onOpenGoal}
+            title="Give the whole team a goal; they work until it is reached"
+          >
+            <Target size={14} />
+            <span>Goal</span>
+            {goal?.status === 'active' && <em>{goal.criteria.length ? `${goal.criteria.filter((c) => c.met).length}/${goal.criteria.length}` : '…'}</em>}
+            {goal?.status === 'paused' && <em>needs you</em>}
+          </button>
+          <button
+            type="button"
             className="tool-btn tool-btn--team"
             onClick={onTeamTask}
             title="Start a team task — your lead agent relays work to the right teammates automatically"
@@ -144,6 +163,11 @@ export function Topbar({
             <Clapperboard size={14} />
             <span>Frames</span>
             {frameCount > 0 && <em>{frameCount}</em>}
+          </button>
+          <button type="button" className="tool-btn" onClick={onOpenPerformance} title="Ratings, monthly appraisal and bonus pool">
+            <TrendingUp size={14} />
+            <span>Performance</span>
+            {waitingCount > 0 && <em title="Reports waiting for your feedback">{waitingCount}</em>}
           </button>
           <div className="capacity-chip" title={`Up to ${maxConcurrency} agents can work at once`}>
             <span className="capacity-chip__dot" />

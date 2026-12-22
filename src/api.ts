@@ -7,11 +7,16 @@ import type {
   EffortDef,
   FrameSequence,
   ModelDef,
+  Goal,
+  Performance,
   Project,
+  StartResult,
   ProjectDetailResponse,
   ProjectSummary,
   ProviderStatus,
 } from './types';
+
+export type ReviewFeedback = { checks: Record<string, boolean>; quality?: string; comment: string } | { skip: true };
 
 export class ApiError extends Error {
   status: number;
@@ -93,10 +98,14 @@ export const api = {
   deleteProject: (id: string) =>
     request<{ ok: boolean; removedId: string; folder: string }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   runAgent: (projectId: string, agentId: string, message: string) =>
-    request<{ run: ActiveRun; userMessage: ChatMessage }>(
+    request<StartResult>(
       `/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/run`,
       { method: 'POST', body: JSON.stringify({ message }) }
     ),
+  removeQueued: (projectId: string, agentId: string, itemId: string) =>
+    request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/queue/${encodeURIComponent(itemId)}`, { method: 'DELETE' }),
+  resumeQueue: (projectId: string, agentId: string) =>
+    request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/queue/resume`, { method: 'POST' }),
   stopAgent: (projectId: string, agentId: string) =>
     request<{ stopped: boolean }>(
       `/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/stop`,
@@ -107,20 +116,32 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/reset-session`,
       { method: 'POST', body: '{}' }
     ),
+  goal: (projectId: string) => request<{ goal: Goal | null }>(`/api/projects/${encodeURIComponent(projectId)}/goal`),
+  sendGoal: (projectId: string, body: { text: string; leadAgentId: string } | { action: string; note?: string }) =>
+    request<{ goal: Goal }>(`/api/projects/${encodeURIComponent(projectId)}/goal`, { method: 'POST', body: JSON.stringify(body) }),
+  performance: (projectId: string) =>
+    request<{ performance: Performance }>(`/api/projects/${encodeURIComponent(projectId)}/performance`),
+  submitReview: (projectId: string, reviewId: string, feedback: ReviewFeedback) =>
+    request<{ performance: Performance }>(
+      `/api/projects/${encodeURIComponent(projectId)}/reviews/${encodeURIComponent(reviewId)}`,
+      { method: 'POST', body: JSON.stringify(feedback) }
+    ),
   handoff: (projectId: string, fromAgentId: string, toAgentId: string) =>
-    request<{ run: ActiveRun; userMessage: ChatMessage }>(`/api/projects/${encodeURIComponent(projectId)}/handoff`, {
+    request<StartResult>(`/api/projects/${encodeURIComponent(projectId)}/handoff`, {
       method: 'POST',
       body: JSON.stringify({ fromAgentId, toAgentId }),
     }),
   teamTask: (projectId: string, message: string, leadAgentId: string) =>
-    request<{ run: ActiveRun; userMessage: ChatMessage }>(`/api/projects/${encodeURIComponent(projectId)}/team-task`, {
+    request<StartResult>(`/api/projects/${encodeURIComponent(projectId)}/team-task`, {
       method: 'POST',
       body: JSON.stringify({ message, leadAgentId }),
     }),
   frames: (projectId: string) =>
     request<{ sequences: FrameSequence[]; scannedAt: string }>(`/api/projects/${encodeURIComponent(projectId)}/frames`),
   reviewTargets: (projectId: string) =>
-    request<{ targets: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/review-targets`),
+    request<{ targets: Array<{ url: string; running: boolean }> }>(`/api/projects/${encodeURIComponent(projectId)}/review-targets`),
+  reviewCheck: (projectId: string, url: string) =>
+    request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/review-check`, { method: 'POST', body: JSON.stringify({ url }) }),
   assetUrl: (projectId: string, relPath: string) =>
     `/api/projects/${encodeURIComponent(projectId)}/asset?path=${encodeURIComponent(relPath)}`,
   openFolderApi: (projectId: string) =>

@@ -1,10 +1,12 @@
 import { memo, useMemo, type RefObject } from 'react';
 import { RoundedBox } from '@react-three/drei';
+import * as THREE from 'three';
 import type { ActiveRun, AgentDef, AgentRuntime } from '../types';
 import { deskPosition } from './layout';
 import { Character } from './Character';
 import { Books, DeskPlant } from './Decor';
 import { DeskLabel, ThoughtCloud } from './Overlays';
+import { StaticBatch } from './StaticBatch';
 import {
   makeKeyboardTexture,
   makeMiniTerminalTexture,
@@ -384,7 +386,9 @@ function CubicleComponent({ agent, agentState, run, selected, fired = false, awa
       : working
         ? runThought?.text || 'In focus — working…'
         : agentState.lastMessage || 'Ready for a new brief.';
+  const waiting = agentState.queue?.length || 0;
   const select = () => onSelect(agent.id);
+  const rugColor = useMemo(() => `#${new THREE.Color('#efe6d6').lerp(new THREE.Color(a.accent), 0.34).getHexString()}`, [a.accent]);
 
   return (
     <group position={[pos.x, 0, pos.z]} onClick={(e) => { e.stopPropagation(); select(); }}>
@@ -394,6 +398,14 @@ function CubicleComponent({ agent, agentState, run, selected, fired = false, awa
         <meshBasicMaterial map={contactTex} transparent opacity={0.42} depthWrite={false} />
       </mesh>
 
+      <StaticBatch>
+      {/* Personal rug in the specialist's colour */}
+      <RoundedBox args={[3.95, 0.02, 2.7]} radius={0.01} smoothness={1} position={[-0.1, 0.006, -0.42]} receiveShadow>
+        <meshStandardMaterial color={rugColor} roughness={0.97} />
+      </RoundedBox>
+      <RoundedBox args={[3.6, 0.02, 2.36]} radius={0.01} smoothness={1} position={[-0.1, 0.0085, -0.42]} receiveShadow>
+        <meshStandardMaterial color="#f3ecdf" roughness={0.97} />
+      </RoundedBox>
       {/* ---------- Cubicle partitions ---------- */}
       <mesh position={[0, 0.88, -2.02]} castShadow receiveShadow>
         <boxGeometry args={[4.48, 1.76, 0.12]} />
@@ -574,6 +586,7 @@ function CubicleComponent({ agent, agentState, run, selected, fired = false, awa
       <Notebook accent={a.accent} />
       <DeskPlant position={[1.68, 1.064, 0.99]} scale={0.95} pot="#f4eee4" />
       <RoleProps agent={agent} />
+      </StaticBatch>
 
       {/* ---------- The specialist ---------- */}
       <Character agent={agent} working={working} selected={selected} fired={fired} away={away} onSelect={select} />
@@ -588,7 +601,7 @@ function CubicleComponent({ agent, agentState, run, selected, fired = false, awa
             working={working}
             fired={fired}
             away={away}
-            statusLine={statusLine}
+            statusLine={waiting ? `+${waiting} queued · ${statusLine}` : statusLine}
             portal={portal}
             onClick={select}
           />

@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
+import { Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { AGENTS } from '../agents';
 import type { ActiveRun, AgentDef, AgentRuntime, Project } from '../types';
@@ -16,6 +16,7 @@ import {
   type BreakKind,
   type BreakSpot,
 } from './layout';
+import { FramePacer } from './FramePacer';
 import { OfficeRoom } from './OfficeRoom';
 import { Cubicle } from './Cubicle';
 import { BreakCorner, BreakWalker, type BreakState } from './BreakCorner';
@@ -173,15 +174,23 @@ const EMPTY_AGENT_STATE = Object.fromEntries(
   ])
 ) as Record<string, AgentRuntime>;
 
-function Lights() {
+export function Lights() {
   return (
     <>
-      <ambientLight intensity={0.62} color="#f6f4f0" />
-      <hemisphereLight args={['#e8f3ff', '#bfa37f', 0.55]} />
+      {/* Soft studio reflections, rendered once from these panels (no image to download) */}
+      <Environment frames={1} resolution={128} environmentIntensity={0.3}>
+        <color attach="background" args={['#cfd6da']} />
+        <Lightformer position={[0, 9, 2]} rotation-x={Math.PI / 2} scale={[16, 10, 1]} intensity={2.2} color="#fff3df" />
+        <Lightformer position={[-9, 3, -4]} rotation-y={Math.PI / 2} scale={[10, 5, 1]} intensity={1.7} color="#d9ebff" />
+        <Lightformer position={[9, 3, 6]} rotation-y={-Math.PI / 2} scale={[8, 5, 1]} intensity={1.4} color="#ffd9ae" />
+        <Lightformer position={[0, -5, 0]} rotation-x={-Math.PI / 2} scale={[20, 20, 1]} intensity={0.5} color="#c9a77c" />
+      </Environment>
+      <ambientLight intensity={0.2} color="#f6f4f0" />
+      <hemisphereLight args={['#e8f3ff', '#c79f74', 0.36]} />
       <directionalLight
         position={[15, 25, 15]}
-        intensity={2.85}
-        color="#fff0d6"
+        intensity={2.95}
+        color="#ffe9c8"
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -389,7 +398,8 @@ export function OfficeScene({
     <div className={`office-scene${extraRows > 0 ? ' has-extras' : ''}${extraRows > 1 ? ' has-many-rows' : ''}`}>
       <Canvas
         shadows
-        dpr={[1, 1.8]}
+        frameloop="demand"
+        dpr={[1, 1.5]}
         gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
         camera={{ fov: OVERVIEW_CAMERA.fov, near: 0.5, far: 160, position: [...OVERVIEW_CAMERA.pos] }}
         onCreated={({ gl }) => {
@@ -399,6 +409,7 @@ export function OfficeScene({
         aria-label="3D Nexus office with ten AI specialists at their desks"
       >
         <Suspense fallback={null}>
+          <FramePacer active={autoRotate} />
           <Lights />
           <OfficeRoom extraRows={extraRows} />
           <BreakCorner />

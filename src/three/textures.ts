@@ -933,3 +933,75 @@ export function makePinboardTexture(accent: string): THREE.CanvasTexture {
   ctx.restore();
   return finishTexture(canvas, { aniso: 4 });
 }
+
+/** Woven round rug: concentric bands of two colours on a neutral ground. */
+export function makeRoundRugTexture(a: string, b: string): THREE.CanvasTexture {
+  const S = 512;
+  const { canvas, ctx } = canvas2d(S, S);
+  const ring = (r: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, (r * S) / 2, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  ring(1.5, a);
+  ring(0.94, b);
+  ring(0.8, a);
+  ring(0.77, b);
+  ring(0.4, a);
+  ring(0.37, b);
+  const rand = mulberry32(77);
+  ctx.globalAlpha = 0.05;
+  for (let i = 0; i < 5200; i++) {
+    ctx.fillStyle = rand() > 0.5 ? '#ffffff' : '#3a2c1e';
+    ctx.fillRect(rand() * S, rand() * S, 3, 1.4);
+  }
+  ctx.globalAlpha = 1;
+  return finishTexture(canvas);
+}
+
+/** Abstract framed prints for the walls. */
+export function makePosterTexture(art: number): THREE.CanvasTexture {
+  const [W, H] = [360, 480];
+  const { canvas, ctx } = canvas2d(W, H);
+  const pal = ['#d9855d', '#1f6f78', '#e2b04a', '#24313c', '#f0c9b0'];
+  ctx.fillStyle = '#f8f2e7';
+  ctx.fillRect(0, 0, W, H);
+  const disc = (x: number, y: number, r: number, c: string, from = 0, to = Math.PI * 2) => {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.arc(x, y, r, from, to);
+    ctx.fill();
+  };
+  if (art % 3 === 0) {
+    disc(W * 0.62, H * 0.3, 74, pal[(art + 2) % 5]);
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = pal[(art + i + 3) % 5];
+      ctx.beginPath();
+      ctx.moveTo(0, H * (0.52 + i * 0.12));
+      ctx.bezierCurveTo(W * 0.3, H * (0.38 + i * 0.13), W * 0.6, H * (0.68 + i * 0.1), W, H * (0.5 + i * 0.13));
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.fill();
+    }
+  } else if (art % 3 === 1) {
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 3; x++) {
+        const k = (x * 2 + y * 3 + art) % 5;
+        disc(66 + x * 114, 72 + y * 112, 48, pal[k], (k * Math.PI) / 2, (k * Math.PI) / 2 + Math.PI);
+        disc(66 + x * 114, 72 + y * 112, 20, pal[(k + 2) % 5]);
+      }
+    }
+  } else {
+    ctx.strokeStyle = pal[1];
+    ctx.lineWidth = 9;
+    for (let r = 28; r < 330; r += 27) {
+      ctx.beginPath();
+      ctx.arc(W * 0.5, H * 0.96, r, Math.PI, Math.PI * 2);
+      ctx.strokeStyle = pal[Math.floor(r / 27) % 5];
+      ctx.stroke();
+    }
+    disc(W * 0.5, H * 0.17, 40, pal[2]);
+  }
+  return finishTexture(canvas);
+}
