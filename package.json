@@ -59,6 +59,7 @@
       "electron/**/*",
       "server/**/*",
       "shared/**/*",
+      "tools/**/*",
       "build/icon.png",
       "build/icon-mac.png",
       "package.json"

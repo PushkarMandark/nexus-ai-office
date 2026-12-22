@@ -1,6 +1,7 @@
 // Job Description (JD) templates used when hiring custom employees.
 // The first ten mirror the built-in specialists; the extras cover management, architecture, creative and business roles.
 import { AGENTS } from './catalog.js';
+import { GAME_TEMPLATES } from './game-studio.js';
 
 const AVATAR_BY_AGENT = {
   backend: 'aviator',
@@ -388,10 +389,10 @@ const EXTRA_JD_TEMPLATES = [
     summary: 'Cuts raw material into a clear story with rhythm, sound and polish.',
     responsibilities: [
       'Review the material and write an edit plan: story, pace, length and format for each channel.',
-      'Assemble rough and final cuts as reproducible FFmpeg or Remotion projects under video/.',
+      'Assemble rough and final cuts as reproducible FFmpeg or Remotion projects under video/, never touching the source files.',
       'Add titles, captions, transitions, colour correction and balanced sound.',
       'Export the right formats: 16:9, 9:16 and 1:1, with subtitles and thumbnails.',
-      'Check each export for sync, black frames, loudness and spelling.',
+      'Check each export for sync, black frames, loudness and spelling, and publish every cut to Nexus Frames for the founder to watch.',
     ],
     skills: ['Story editing', 'FFmpeg', 'Remotion', 'Colour correction', 'Captions & titles', 'Sound sync'],
     github: [
@@ -464,26 +465,6 @@ const EXTRA_JD_TEMPLATES = [
     ],
     suggestedAvatar: 'creative',
     suggestedDress: '#c2410c',
-  },
-  {
-    id: 'jd-3d-artist',
-    category: 'Creative & media',
-    title: '3D Artist',
-    role: '3D Artist',
-    summary: 'Models and lights objects, characters and worlds that run smoothly.',
-    responsibilities: [
-      'Create reference boards and block out shapes before adding detail.',
-      'Model, texture and light assets with reproducible Blender or Three.js scripts.',
-      'Optimise geometry, textures and level of detail for real-time use.',
-      'Export glTF files with correct scale, pivots and names.',
-    ],
-    skills: ['Blender', '3D modelling', 'Texturing & lighting', 'Three.js', 'glTF', 'Optimisation'],
-    github: [
-      { repo: 'blender/blender', why: 'Modelling, rendering and Python automation.' },
-      { repo: 'mrdoob/three.js', why: 'Real-time 3D for the web.' },
-    ],
-    suggestedAvatar: 'explorer',
-    suggestedDress: '#4d7c0f',
   },
   {
     id: 'jd-scriptwriter',
@@ -699,10 +680,11 @@ export const JD_TEMPLATES = [
     coreRoleId: agent.id,
   })),
   ...EXTRA_JD_TEMPLATES,
+  ...GAME_TEMPLATES,
 ];
 
 /** Sections of the hiring list, in display order. */
-export const JD_CATEGORIES = ['Core team', 'Management', 'Engineering & architecture', 'Data & AI', 'Creative & media', 'Business & operations'];
+export const JD_CATEGORIES = ['Core team', 'Management', 'Engineering & architecture', 'Data & AI', 'Creative & media', 'Games & 3D', 'Business & operations'];
 
 export function getJdTemplate(id) {
   return JD_TEMPLATES.find((t) => t.id === id) || null;

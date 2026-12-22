@@ -179,7 +179,7 @@ Every agent's brief includes the **Nexus Team Relay protocol**:
 
 Click **Add employee** in the sidebar:
 
-1. **Start from a JD template** — 10 core-team JDs (one per built-in specialist) + 4 extra 2026 roles: Data Scientist, Growth Marketer, Technical Writer and AI Automation Engineer. Selecting a template prefills role, JD summary, skills, responsibilities, GitHub libraries and a suggested avatar/dress color.
+1. **Start from a JD template** — 10 core-team JDs (one per built-in specialist) and many more, among them management, architecture, music, video and the game studio. Selecting a template prefills role, JD summary, skills, responsibilities, GitHub libraries and a suggested avatar/dress color.
 2. Edit the **Job Description**: role/title, summary, required skills, responsibilities, and **GitHub skills, libraries & prompts**. Paste repo links (`owner/repo` or full URLs) or free-form prompt instructions — repo links become clickable sources in the playbook; free-form lines are passed to the agent as custom library instructions.
 3. Choose **name, age, gender (Female / Male / Non-binary / Prefer not to say), one of 10 avatars and dress color** with a live preview.
 4. **Create employee & open desk** — Nexus generates:
@@ -233,7 +233,7 @@ Example manifest (image sequence):
 
 Example manifest (video): `{"sequences":[{"id":"opening-animatic","title":"Opening animatic","video":"animatic.mp4","fps":24}]}`
 
-Frame Studio supports SVG, PNG, JPG/WebP/GIF images and MP4/WebM videos. Controls: step frame, jump to start/end, play/pause, scrubber, clickable thumbnails, captions, keyboard shortcuts (`←` / `→` step, `Space` play/pause, `Home` / `End`, `Esc` close). For videos the same controls step ±1 frame at the declared FPS.
+Frame Studio supports SVG, PNG, JPG/WebP/GIF images, MP4/WebM videos, sound files and 3D models (GLB, FBX). Controls: step frame, jump to start/end, play/pause, scrubber, clickable thumbnails, captions, keyboard shortcuts (`←` / `→` step, `Space` play/pause, `Home` / `End`, `Esc` close). For videos the same controls step ±1 frame at the declared FPS.
 
 ### 7. Visual UI feedback — mark it in your local app, Mia fixes it
 
@@ -282,6 +282,35 @@ Agents don't freeze like statues between tasks. When an agent is idle for a litt
 ### Task queue
 
 Keep giving tasks to a busy agent: they wait under **Up next** (up to 20) and start by themselves, also after a restart. After a failed or stopped task the queue waits until you press **Continue** or send something new.
+
+### Quality check before you get a result
+
+When somebody finishes models, animations, worlds, videos, sound, effects or screens, you do not get the report yet:
+
+1. **Nexus measures the files itself**, outside the agent: open the page as phone, tablet and desktop (contrast, cut text, sideways scrolling, covered or tiny buttons, errors), inspect meshes, weights and clips, check videos and sound for black or frozen picture, silence, loudness and clipping, and effects for visibility and a clean loop.
+2. **A colleague who did not make it takes a second look**, compares it with your task and gives a score out of 10. Anything below 7 goes back.
+3. Faults go **back to the maker by themselves**, up to three times (`NEXUS_GATE_ROUNDS`). A measured fault that is still there after a correction may be intended, so the colleague decides about it.
+4. Then you get the report, with scores and anything still open. **Accept as it is** ends a check early.
+
+Choose *Measure and second look*, *Measure only* or *Off* under **Performance**. Second looks and corrections use extra runs of your CLI plan. Team goals are measured in the same way before they count as reached. Taste stays yours, and nobody can hear: listen to music and sound yourself.
+
+### Game, film and effects studio
+
+**Add employee → Game team** hires up to 24 separate specialists, from game director, rigger and animator to effects, cutscenes, network code, Unity and Unreal (a floor has room for 38 people). They work with real programs through the toolkit in `tools/`:
+
+| Work | What the toolkit does |
+| --- | --- |
+| Models | build by script, solid models or reliefs from pictures, polish, compare with a reference |
+| Characters | skeleton with Unreal bone names, weights, clips from key poses, motion capture onto your character |
+| Worlds | terrain (also from a height map), scattering from a mask, reusable pieces, importers for Unity and Unreal |
+| Effects | fire, smoke, explosion, magic and spark sheets, destruction with real physics |
+| Film | cutscenes from a script with actors, cameras, titles and sound; checking and publishing cuts |
+| Sound | composed loops with stems and MIDI, sound effects |
+| Clips | `study` takes a video apart into shots, stills and movement strips to rebuild something similar |
+
+Everything appears in **Frames**. Turn and walk through models and worlds there, press **Mark issue**, click the faulty place (or the second in a video or sound) and the right specialist starts at once. **Add clip or picture** hands over a reference and asks what to make of it.
+
+Models, effects, music and cutscenes need [Blender](https://www.blender.org) (`brew install --cask blender`), video needs FFmpeg (`brew install ffmpeg`), and measuring screens needs Chrome or Edge. Unity, Unreal and Houdini are used when they are installed. This is scripted work: good for prototypes, kits, blockouts and previews, but it does not replace hand-sculpted hero characters, recorded musicians or an actor's performance.
 
 ### Feedback, ratings and appraisal
 
@@ -407,6 +436,10 @@ All of them are written to be discoverable by **Frame Studio** automatically. Th
 | `POST` | `/api/projects/:id/frontend-feedback` | deliver marked UI feedback + screenshot to Frontend and start a fix run |
 | `POST` | `/api/projects/:id/employees` | hire from a JD description |
 | `DELETE` | `/api/projects/:id/employees/:agentId` | fire + archive an employee |
+| `POST` | `/api/projects/:id/employees/team` | hire several game specialists at once |
+| `POST` | `/api/projects/:id/studio-issue` | send a marked fault in a model, video or sound to a specialist |
+| `POST` | `/api/projects/:id/references?name=…` | add a clip, picture or model as a reference |
+| `POST` | `/api/projects/:id/agents/:agentId/accept` | end a quality check and take the result as it is |
 | `GET` | `/api/projects/:id/frames` | discover Frame Studio sequences |
 | `GET` | `/api/projects/:id/asset?path=…` | serve a frame/video asset safely from the workspace |
 | `GET` | `/api/projects/:id/events` | SSE stream (`run:started`, `thought`, `run:delta`, `run:done`, `relay:dispatched`, …) |
@@ -420,6 +453,8 @@ All of them are written to be discoverable by **Frame Studio** automatically. Th
 | `NEXUS_MAX_CONCURRENCY` | `5` | Max agents working simultaneously across the office |
 | `NEXUS_IDLE_TIMEOUT_MS` | `1800000` (30 min) | Stops a run whose CLI has printed nothing for this long |
 | `NEXUS_RUN_TIMEOUT_MS` | `14400000` (4 h) | Longest a run may take in total |
+| `NEXUS_GATE_ROUNDS` | `3` | Automatic corrections before a result comes to you with open points |
+| `NEXUS_BROWSER` | Chrome, Edge or Chromium | Browser used to measure screens |
 | `NEXUS_RELAY_MAX_RUNS` | `4` | Relayed runs allowed from a normal task |
 | `NEXUS_RELAY_MAX_DEPTH` | `3` | Relay chain depth for normal tasks |
 | `NEXUS_RELAY_HANDOFF_RUNS` | `3` | Relay budget after a manual handoff |

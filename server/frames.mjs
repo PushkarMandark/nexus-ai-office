@@ -3,6 +3,10 @@ import path from 'node:path';
 
 const IMAGE_EXT = new Set(['.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif']);
 const VIDEO_EXT = new Set(['.mp4', '.webm', '.mov', '.m4v']);
+/** Played like a video without a picture; the poster shows the waveform. */
+const AUDIO_EXT = new Set(['.wav', '.mp3', '.m4a', '.ogg', '.flac']);
+/** Three.js opens both; a .gltf keeps its data in extra files, so agents deliver .glb. */
+const MODEL_EXT = new Set(['.glb', '.fbx']);
 const SKIP_DIRS = new Set([
   '.nexus',
   'node_modules',
@@ -21,9 +25,15 @@ const SKIP_DIRS = new Set([
   '__pycache__',
   'vendor',
   '.turbo',
+  // Unity and Unreal caches
+  'Library',
+  'Intermediate',
+  'DerivedDataCache',
 ]);
 const MANIFEST_NAMES = ['frames.json', 'storyboard.json', 'frame-manifest.json'];
 const FRAME_DIR_RE = /^(frames?|storyboards?|animatics?|frame[-_ ]?sequences?|sequences?)$/i;
+const VIDEO_DIR_RE = /^(videos?|exports?|renders?|cuts?|trailers?|references?|clips?|cinematics?|cutscenes?)$/i;
+const AUDIO_DIR_RE = /^(audio|music|sounds?|sfx|stems?|voice|soundtracks?)$/i;
 const FRAME_FILE_RE = /^(frame|shot|state|ui|scene|step|beat)[-_ ]?\d+/i;
 
 function isImage(file) {
@@ -31,6 +41,12 @@ function isImage(file) {
 }
 function isVideo(file) {
   return VIDEO_EXT.has(path.extname(file).toLowerCase());
+}
+function isAudio(file) {
+  return AUDIO_EXT.has(path.extname(file).toLowerCase());
+}
+function isModel(file) {
+  return MODEL_EXT.has(path.extname(file).toLowerCase());
 }
 function toPosix(p) {
   return p.replace(/\\/g, '/');
@@ -57,13 +73,21 @@ export function resolveProjectAsset(project, relPath) {
   const abs = path.resolve(root, relPath);
   if (abs !== root && !abs.startsWith(root + path.sep)) return null;
   const ext = path.extname(abs).toLowerCase();
-  if (!IMAGE_EXT.has(ext) && !VIDEO_EXT.has(ext)) return null;
+  if (!IMAGE_EXT.has(ext) && !VIDEO_EXT.has(ext) && !AUDIO_EXT.has(ext) && !MODEL_EXT.has(ext)) return null;
   try {
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return null;
   } catch {
     return null;
   }
   return abs;
+}
+
+function changedAt(abs) {
+  try {
+    return Math.round(fs.statSync(abs).mtimeMs);
+  } catch {
+    return 0;
+  }
 }
 
 function safeProjectFile(project, abs) {
@@ -108,20 +132,27 @@ function normalizeManifest(project, manifestPath, raw) {
     };
 
     // Video sequence
-    const videoCandidate = seq.video || (typeof seq.src === 'string' && !Array.isArray(seq.frames) && isVideo(seq.src) ? seq.src : null);
+    const videoCandidate = seq.video || (typeof seq.src === 'string' && !Array.isArray(seq.frames) && (isVideo(seq.src) || isAudio(seq.src)) ? seq.src : null);
     if (videoCandidate) {
       const abs = resolveLocal(videoCandidate);
-      if (abs && isVideo(abs)) {
+      if (abs && (isVideo(abs) || isAudio(abs))) {
         const rel = toPosix(path.relative(project.folder, abs));
+        const poster = resolveLocal(seq.poster);
         results.push({
           id,
           title,
           fps,
+          updatedAt: changedAt(abs),
           notes,
           dir: dirRel,
           source: 'manifest',
           frames: [],
-          video: { src: assetUrl(project.id, rel), name: path.basename(abs) },
+          video: {
+            src: assetUrl(project.id, rel),
+            name: path.basename(abs),
+            ...(isAudio(abs) ? { audio: true } : {}),
+            ...(poster && isImage(poster) ? { poster: assetUrl(project.id, path.relative(project.folder, poster)) } : {}),
+          },
         });
         return;
       }
@@ -194,7 +225,7 @@ function autoSequencesForDir(project, dir, files, dirRel, dirName, parentName) {
     });
   }
 
-  if (videos.length >= 1 && (isFrameDir || hasStoryVideo)) {
+  if (videos.length >= 1 && (isFrameDir || hasStoryVideo || VIDEO_DIR_RE.test(dirName))) {
     for (const name of videos.slice(0, 6)) {
       results.push({
         id: `auto-${slugify(`${dirName}-${name}`)}`,
@@ -205,22 +236,66 @@ function autoSequencesForDir(project, dir, files, dirRel, dirName, parentName) {
         source: 'auto',
         frames: [],
         video: { src: assetUrl(project.id, path.posix.join(dirRel, name)), name },
+        updatedAt: changedAt(path.join(dir, name)),
       });
     }
+  }
+  // Single instruments of a piece are for the game, not for listening through.
+  const inAudioDir = (AUDIO_DIR_RE.test(dirName) || AUDIO_DIR_RE.test(parentName)) && !/stems?$/i.test(dirName);
+  for (const name of inAudioDir ? files.filter(isAudio).sort(naturalCompare).slice(0, 12) : []) {
+    results.push({
+      id: `auto-${slugify(`${dirName}-${name}`)}`,
+      title: path.parse(name).name.replace(/[_-]+/g, ' ').trim(),
+      fps: 10,
+      dir: dirRel,
+      source: 'auto',
+      frames: [],
+      video: { src: assetUrl(project.id, path.posix.join(dirRel, name)), name, audio: true },
+      updatedAt: changedAt(path.join(dir, name)),
+    });
   }
   return results;
 }
 
-/** Scan a project workspace for agent-generated frame sequences and videos. */
+/** 3D models to turn around in the studio. Reduced copies and collision shapes are engine detail, not things to review. */
+function modelsForDir(project, dir, files, dirRel) {
+  return files
+    .filter((f) => isModel(f) && !/(_LOD[1-9]|_Collision)\.\w+$/i.test(f))
+    .sort(naturalCompare)
+    .map((name) => {
+      const rel = dirRel === '.' ? name : path.posix.join(dirRel, name);
+      const abs = path.join(dir, name);
+      let bytes = 0;
+      try {
+        bytes = fs.statSync(abs).size;
+      } catch {
+        /* removed while scanning */
+      }
+      return {
+        id: `model-${slugify(rel)}`,
+        title: path.parse(name).name.replace(/[_-]+/g, ' ').trim(),
+        fps: 30,
+        dir: dirRel,
+        source: 'auto',
+        frames: [],
+        video: null,
+        model: { src: assetUrl(project.id, rel), name, bytes },
+        updatedAt: changedAt(abs),
+      };
+    });
+}
+
+/** Scan a project workspace for agent-made frame sequences, videos and 3D models. */
 export function scanProjectFrames(project) {
   const root = path.resolve(project.folder);
   const sequences = [];
+  const models = [];
   const usedIds = new Set();
   let visited = 0;
 
   const addSequences = (list) => {
     for (const seq of list) {
-      if (sequences.length >= 48) return;
+      if (sequences.length >= 80) return;
       let id = seq.id;
       let n = 2;
       while (usedIds.has(id)) id = `${seq.id}-${n++}`;
@@ -230,7 +305,7 @@ export function scanProjectFrames(project) {
   };
 
   const walk = (dir, depth) => {
-    if (depth > 5 || visited > 900 || sequences.length >= 48) return;
+    if (depth > 5 || visited > 900 || (sequences.length >= 80 && models.length >= 48)) return;
     visited += 1;
     let entries;
     try {
@@ -248,6 +323,8 @@ export function scanProjectFrames(project) {
         files.push(entry.name);
       }
     }
+
+    if (models.length < 48) models.push(...modelsForDir(project, dir, files, toPosix(path.relative(project.folder, dir)) || '.'));
 
     let handledByManifest = false;
     for (const name of MANIFEST_NAMES) {
@@ -289,5 +366,6 @@ export function scanProjectFrames(project) {
     if (a.source !== b.source) return a.source === 'manifest' ? -1 : 1;
     return a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' });
   });
-  return sequences;
+  models.sort((a, b) => a.dir.localeCompare(b.dir) || naturalCompare(a.title, b.title));
+  return [...sequences, ...models.slice(0, 48)];
 }

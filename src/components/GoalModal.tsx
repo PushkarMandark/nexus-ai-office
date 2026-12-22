@@ -53,6 +53,8 @@ export function GoalModal({ goal, agents, agentMap, onClose, onStart, onControl 
   const now =
     goal?.phase === 'work'
       ? `Round ${goal.round}: the team is working`
+      : goal?.phase === 'measure'
+      ? 'Nexus is measuring the finished files'
       : goal?.phase === 'verify'
         ? `${agentMap[goal.checkerId || '']?.firstName || 'A teammate'} is checking whether the goal is really reached`
         : goal?.round

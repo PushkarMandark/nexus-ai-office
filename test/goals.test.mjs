@@ -20,13 +20,14 @@ let t='';process.stdin.on('data',d=>t+=d).on('end',async()=>{
  const play=(/PLAY-([A-Z]+)/.exec(t)||[])[1];
  let text='ok';
  if(/independent check|Independent check/.test(t)&&/You did not lead/.test(t)){const n=count('verify');text='Checked. '+block(play==='REJECT'&&n===1?{status:'continue',summary:'tests missing',criteria:c(1,0)}:{status:'reached',summary:'all good',criteria:c(1,1)});}
- else if(/Your part of the team goal/.test(t)){fs.appendFileSync('.work',process.env.NEXUS_AGENT_ID+' '+Date.now()+'\\n');await new Promise(r=>setTimeout(r,400));if(/FAILTASK/.test(t)){out({type:'turn.failed',error:{message:'boom'}});process.exit(1)}text='Work done';}
+ else if(/Your part of the team goal/.test(t)){fs.appendFileSync('.work',process.env.NEXUS_AGENT_ID+' '+Date.now()+'\\n');if(play==='FAULT')fs.writeFileSync('fire.json',JSON.stringify({nexus:'vfx',problems:/REPAIR/.test(t)?[]:['The loop jumps 3 times.']},null,1));await new Promise(r=>setTimeout(r,400));if(/FAILTASK/.test(t)){out({type:'turn.failed',error:{message:'boom'}});process.exit(1)}text='Work done';}
  else {const n=count('lead');
   if(play==='BLOCK'&&n===1)text=block({status:'blocked',summary:'x',question:'Which colour?',criteria:c()});
   else if(play==='GARBLED'&&n===1)text='No block at all';
   else if(play==='STALL')text=plan({criteria:c(1,0),tasks:[{to:'qa',task:'again'}]});
   else if(n===1||(play==='BLOCK'&&n===2)||(play==='GARBLED'&&n===2))text=plan({criteria:c(),tasks:[{to:'backend',task:'api'},{to:'frontend',task:'ui'},{to:'designer',task:'FAILTASK'},{to:'ghost',task:'x'}]});
   else if(play==='REJECT'&&/independent check says/.test(t))text=plan({criteria:c(1,0),tasks:[{to:'qa',task:'write tests'}]});
+  else if(play==='FAULT'&&/fire.json: The loop jumps/.test(t))text=plan({criteria:c(1,0),tasks:[{to:'qa',task:'REPAIR'}]});
   else if(/founder really wants blue/.test(t))text=block({status:'reached',summary:'now blue',criteria:c(1,1)});
   else {fs.writeFileSync('.review',t);text=block({status:'reached',summary:'done',criteria:c(1,1)});}
  }
@@ -99,6 +100,14 @@ test('a rejected check sends the team back to work', async () => {
   const goal = await until(at, (g) => g.status === 'reached');
   assert.equal(goal.round, 2);
   assert.ok(goal.log.some((l) => /not reached yet/.test(l.text)));
+});
+
+test('a goal that everybody calls reached is still measured, and faults go back to the lead', async () => {
+  const { at } = await office();
+  await call(`${at}/goal`, { text: 'PLAY-FAULT build it' });
+  const goal = await until(at, (g) => g.status === 'reached');
+  assert.equal(goal.round, 2);
+  assert.ok(goal.log.some((l) => /Nexus measured the files: 1 fault to correct first/.test(l.text)));
 });
 
 test('a question pauses the goal and the answer continues it', async () => {

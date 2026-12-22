@@ -33,7 +33,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   ts: string;
-  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal';
+  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal' | 'gate';
   from?: { agentId: string; name: string; role: string; relay?: boolean; reply?: boolean };
   attachments?: Array<{ type: 'image'; path: string }>;
   visual?: {
@@ -45,6 +45,10 @@ export interface ChatMessage {
     selector?: string;
     tagName?: string;
     screenshot?: string | null;
+    /** Set for an issue marked in Frame Studio: the file, the kind of issue and the marked places. */
+    file?: string;
+    issue?: string;
+    marks?: IssueMark[];
     rect?: { x: number; y: number; width: number; height: number } | null;
   };
   status?: MessageStatus;
@@ -81,7 +85,26 @@ export type StartResult =
   | { run: ActiveRun; userMessage: ChatMessage; queued?: undefined }
   | { queued: QueuedTask; agentId: string };
 
+/** The check a finished result goes through before the founder gets the report (server/quality.mjs). */
+export interface QualityGate {
+  id: string;
+  agentId: string;
+  status: 'active' | 'passed' | 'open';
+  phase: 'measuring' | 'reviewing' | 'fixing' | 'over';
+  round: number;
+  maxRounds: number;
+  files: Array<{ kind: string; file: string }>;
+  measured: Array<{ kind: string; file: string; problems: string[]; note?: string; facts?: string }>;
+  issues: Array<{ what: string; where?: string; fix?: string; measured?: boolean }>;
+  scores: number[];
+  reviewer?: { id: string; firstName: string; name: string; role: string };
+  note?: string;
+}
+
+export type QualityLevel = 'full' | 'measure' | 'off';
+
 export interface AgentRuntime {
+  gate?: QualityGate | null;
   queue?: QueuedTask[];
   /** Why the queue is waiting for the founder, if it is. */
   queueHeld?: string | null;
@@ -106,6 +129,8 @@ export interface Project {
   updatedAt: string;
   /** The CLI the whole office runs on; null until chosen. */
   cli?: string | null;
+  /** How results are checked before the founder sees them; `full` when not set. */
+  quality?: QualityLevel;
   agents: Record<string, AgentRuntime>;
   customAgents?: AgentDef[];
   firedBaseAgents?: string[];
@@ -134,7 +159,7 @@ export interface ActiveRun {
   modelLabel: string;
   provider: string;
   userMessageId: string;
-  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal';
+  kind?: 'task' | 'handoff' | 'relay' | 'team' | 'visual' | 'rework' | 'goal' | 'gate';
   relayDepth?: number;
   relayBudgetRemaining?: number;
 }
@@ -162,7 +187,7 @@ export interface Goal {
   leadId: string;
   checkerId: string | null;
   status: 'active' | 'paused' | 'reached' | 'stopped';
-  phase: 'lead' | 'work' | 'verify';
+  phase: 'lead' | 'work' | 'verify' | 'measure';
   pausedReason: string | null;
   round: number;
   criteria: Array<{ text: string; met: boolean }>;
@@ -288,6 +313,20 @@ export interface FrameItem {
   caption?: string;
 }
 
+/** One place the founder pointed at in a model, world, picture or video. */
+export interface IssueMark {
+  part?: string;
+  material?: string;
+  bone?: string;
+  /** Metres in Blender's axes (Z up). */
+  at?: number[] | null;
+  /** Share of the picture's width and height, 0 to 1. */
+  spot?: number[] | null;
+  clip?: string;
+  time?: number | null;
+  frame?: number | null;
+}
+
 export interface FrameSequence {
   id: string;
   title: string;
@@ -296,7 +335,10 @@ export interface FrameSequence {
   dir: string;
   source: 'manifest' | 'auto';
   frames: FrameItem[];
-  video?: { src: string; name: string } | null;
+  video?: { src: string; name: string; poster?: string; audio?: boolean } | null;
+  model?: { src: string; name: string; bytes: number } | null;
+  /** When the video or model file last changed (ms). */
+  updatedAt?: number;
 }
 
 export interface AppConfig {

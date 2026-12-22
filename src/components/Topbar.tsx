@@ -158,7 +158,7 @@ export function Topbar({
             type="button"
             className="tool-btn"
             onClick={onOpenFrames}
-            title="Frame Studio — review frame-by-frame UI, game and video visuals created by your agents"
+            title="Frame Studio: watch videos, step through frames and turn 3D models made by your agents"
           >
             <Clapperboard size={14} />
             <span>Frames</span>

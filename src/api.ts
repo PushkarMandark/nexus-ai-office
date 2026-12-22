@@ -10,6 +10,7 @@ import type {
   Goal,
   Performance,
   Project,
+  QualityLevel,
   StartResult,
   ProjectDetailResponse,
   ProjectSummary,
@@ -76,6 +77,23 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/employees`,
       { method: 'POST', body: JSON.stringify(body) }
     ),
+  hireGameTeam: (projectId: string, templateIds: string[]) =>
+    request<{ project: Project; agents: AgentDef[]; summary: ProjectSummary }>(`/api/projects/${encodeURIComponent(projectId)}/employees/team`, {
+      method: 'POST',
+      body: JSON.stringify({ templateIds }),
+    }),
+  /** Copies a clip or picture into the project. Returns its path there. */
+  addReference: (projectId: string, file: File) =>
+    request<{ file: string }>(`/api/projects/${encodeURIComponent(projectId)}/references?name=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    }).then((r) => r.file),
+  studioIssue: (projectId: string, body: Record<string, unknown>) =>
+    request<{ runId?: string; queued?: unknown; agentId?: string }>(`/api/projects/${encodeURIComponent(projectId)}/studio-issue`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   fireEmployee: (projectId: string, agentId: string) =>
     request<{ project: Project; firedAgent: AgentDef; wasBase: boolean; firedAt: string; summary: ProjectSummary }>(
       `/api/projects/${encodeURIComponent(projectId)}/employees/${encodeURIComponent(agentId)}`,
@@ -106,6 +124,10 @@ export const api = {
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/queue/${encodeURIComponent(itemId)}`, { method: 'DELETE' }),
   resumeQueue: (projectId: string, agentId: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/queue/resume`, { method: 'POST' }),
+  acceptAsIs: (projectId: string, agentId: string) =>
+    request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/accept`, { method: 'POST', body: '{}' }),
+  setQuality: (projectId: string, quality: QualityLevel) =>
+    request<unknown>(`/api/projects/${encodeURIComponent(projectId)}`, { method: 'PATCH', body: JSON.stringify({ quality }) }),
   stopAgent: (projectId: string, agentId: string) =>
     request<{ stopped: boolean }>(
       `/api/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/stop`,

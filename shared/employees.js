@@ -260,6 +260,9 @@ export function deriveAccent(dressHex) {
   return hslToHex(h, newS, newL);
 }
 
+/** Ten core desks and seven rows of four: a whole game studio fits. */
+export const MAX_TEAM = 38;
+
 export function buildCustomAppearance(presetId, dressColor) {
   const preset = AVATAR_PRESETS.find((p) => p.id === presetId) || AVATAR_PRESETS[0];
   const outfit = normalizeHex(dressColor, '#0f766e');

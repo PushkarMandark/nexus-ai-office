@@ -12,6 +12,7 @@ import {
   CornerDownRight,
   ExternalLink,
   GitBranch,
+  BadgeCheck,
   ListTodo,
   LoaderCircle,
   MousePointerClick,
@@ -39,6 +40,7 @@ import type {
   Usage,
 } from '../types';
 import { AgentAvatar } from './AgentAvatar';
+import { QualityCard } from './QualityCard';
 import { ThoughtIcon } from './ThoughtIcon';
 
 export function Markdown({ children }: { children: string }) {
@@ -185,7 +187,7 @@ function MessageItem({
           <div className="handoff-head handoff-head--visual">
             <ScanEye size={12} />
             <span>
-              Visual UI feedback <strong>· {host}</strong>
+              {v.issue || 'Visual UI feedback'} <strong>· {v.file?.split('/').pop() || host}</strong>
             </span>
           </div>
           <div className="msg__visual-card">
@@ -204,6 +206,11 @@ function MessageItem({
               <p>{v.description}</p>
               {v.context && <small className="msg__visual-note">Original note: {v.context}</small>}
               <div className="msg__visual-meta">
+                {v.marks?.slice(0, 4).map((m, i) => (
+                  <span key={i}>
+                    {i + 1}. {[m.part || m.bone, m.clip, m.time != null && `${m.time.toFixed(2)} s`].filter(Boolean).join(' · ') || 'marked place'}
+                  </span>
+                ))}
                 {v.selector && <code>{v.selector}</code>}
                 {v.rect && (
                   <span>
@@ -214,7 +221,7 @@ function MessageItem({
               </div>
             </div>
           </div>
-          <div className="msg__under">Marked in your running app · {formatClock(message.ts)}</div>
+          <div className="msg__under">{v.file ? 'Marked in Frame Studio' : 'Marked in your running app'} · {formatClock(message.ts)}</div>
         </div>
       );
     }
@@ -258,6 +265,15 @@ function MessageItem({
           </span>
         </div>
       );
+    } else if (message.kind === 'gate') {
+      header = (
+        <div className="handoff-head">
+          <BadgeCheck size={12} />
+          <span>
+            <strong>Quality check</strong>{message.from ? ` · ${message.from.name}` : ' · measured by Nexus'}
+          </span>
+        </div>
+      );
     } else if (message.kind === 'rework') {
       header = (
         <div className="handoff-head">
@@ -273,7 +289,7 @@ function MessageItem({
         {header}
         <div className="msg__user-bubble">{message.content}</div>
         <div className="msg__under">
-          {handoff ? 'Picked up from a teammate' : relay ? (message.from?.reply ? 'Result routed back to you' : 'Relayed automatically by a teammate') : team ? 'Team task' : 'You'} · {formatClock(message.ts)}
+          {handoff ? 'Picked up from a teammate' : relay ? (message.from?.reply ? 'Result routed back to you' : 'Relayed automatically by a teammate') : team ? 'Team task' : message.kind === 'gate' ? 'Automatic check' : 'You'} · {formatClock(message.ts)}
         </div>
       </div>
     );
@@ -363,6 +379,7 @@ type AgentPanelProps = {
   onStop: (agentId: string) => Promise<boolean>;
   onRemoveQueued: (agentId: string, itemId: string) => Promise<void>;
   onResumeQueue: (agentId: string) => Promise<void>;
+  onAcceptAsIs: (agentId: string) => Promise<void>;
   onUpdateConfig: (agentId: string, patch: { modelId?: string; effort?: string }) => Promise<void>;
   onOfficeCli: (cli: string) => Promise<void>;
   onResetSession: (agentId: string) => Promise<void>;
@@ -391,6 +408,7 @@ export function AgentPanel({
   onStop,
   onRemoveQueued,
   onResumeQueue,
+  onAcceptAsIs,
   onUpdateConfig,
   onOfficeCli,
   onResetSession,
@@ -981,6 +999,8 @@ export function AgentPanel({
           </div>
         )}
 
+        {agentState.gate && (agentState.gate.status === 'active' || !working) && <QualityCard gate={agentState.gate} firstName={agent.firstName} onAccept={() => onAcceptAsIs(agent.id)} />}
+
         {queue.length > 0 && (
           <div className="task-queue">
             <div className="task-queue__head">
@@ -991,13 +1011,13 @@ export function AgentPanel({
                   <button type="button" onClick={() => void changeQueue(() => onResumeQueue(agent.id))}>Continue</button>
                 </>
               ) : (
-                <span>{working ? 'Starts when this task is done' : 'Starts when a desk lane is free'}</span>
+                <span>{working ? 'Starts when this task is done' : agentState.gate?.status === 'active' ? 'Starts when the check is over' : 'Starts when a desk lane is free'}</span>
               )}
             </div>
             <ol>
               {queue.map((q) => (
                 <li key={q.id}>
-                  <span title={q.params.message}>{q.params.kind === 'rework' ? 'Correction of the last report' : q.params.message}</span>
+                  <span title={q.params.message}>{q.params.kind === 'rework' ? 'Correction of the last report' : q.params.kind === 'gate' ? 'Quality check' : q.params.message}</span>
                   <button type="button" onClick={() => void changeQueue(() => onRemoveQueued(agent.id, q.id))} aria-label="Remove from queue" title="Remove from queue">
                     <X size={12} />
                   </button>
@@ -1016,7 +1036,7 @@ export function AgentPanel({
               if (composerError) setComposerError('');
             }}
             onKeyDown={handleKeyDown}
-            placeholder={working ? `Queue the next task for ${agent.firstName}…` : `Give ${agent.firstName} a task…`}
+            placeholder={working || agentState.gate?.status === 'active' ? `Queue the next task for ${agent.firstName}…` : `Give ${agent.firstName} a task…`}
             rows={1}
             maxLength={24000}
             aria-label={`Message ${agent.name}`}

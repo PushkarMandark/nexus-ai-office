@@ -11,6 +11,7 @@ import { resolveProjectAsset, scanProjectFrames } from './frames.mjs';
 import {
   HttpError,
   addEmployee,
+  addGameTeam,
   agentOf,
   createProject,
   deleteProject,
@@ -29,8 +30,12 @@ import {
   updateProjectMeta,
   getStoragePaths as paths,
 } from './projects.mjs';
-import { controlGoal, forgetGoal, getGoal, onRunFinished, pumpGoal, reopenGoal, startGoal } from './goals.mjs';
+import { controlGoal, forgetGoal, getGoal, onGoalMeasured, onRunFinished, pumpGoal, reopenGoal, startGoal } from './goals.mjs';
 import { dropQueue, holdQueueAfter, pumpQueues, removeQueued, resumeQueue, runOrQueue } from './queue.mjs';
+import { ISSUE_TYPES } from '../shared/game-studio.js';
+import { saveReference } from './references.mjs';
+import { acceptAsIs, gateActive, holdForCheck, onGateMoved, pumpChecks, setLevel } from './quality.mjs';
+import { cleanMarks, issueMessage } from './studio.mjs';
 import { checkReviewUrl, reviewTargets } from './review-check.mjs';
 import { forgetPerformance, performanceView, settleMonths, skipReview, submitFeedback } from './performance.mjs';
 import {
@@ -40,6 +45,7 @@ import {
   getActiveRunsForProject,
   getWorkingCount,
   initRunManager,
+  onBeforeReport,
   onEveryRunFinished,
   shutdownAllRuns,
   startAgentRun,
@@ -235,9 +241,13 @@ export async function startNexusServer({
         console.warn('[nexus] skipped a project with waiting work:', err.message);
       }
     }
+    projects.forEach(pumpChecks);
     pumpQueues(projects);
     projects.forEach(pumpGoal);
   };
+  onBeforeReport(holdForCheck);
+  onGateMoved(() => setImmediate(startWaitingWork));
+  onGoalMeasured(startWaitingWork);
   onEveryRunFinished((project, run, message, rawContent) => {
     onRunFinished(project, run, message, rawContent);
     holdQueueAfter(project, run, message);
@@ -349,6 +359,8 @@ export async function startNexusServer({
       }
     } else if (body.cli !== undefined) {
       updateOfficeCli(project, String(body.cli));
+    } else if (body.quality !== undefined) {
+      setLevel(project, body.quality);
     } else if (body.name !== undefined || body.description !== undefined) {
       updateProjectMeta(project, { name: body.name, description: body.description });
     }
@@ -370,6 +382,12 @@ export async function startNexusServer({
     res.json({ ok: true, removedId: project.id, folder: project.folder });
   });
 
+  app.post('/api/projects/:id/employees/team', (req, res) => {
+    const project = getProject(req.params.id);
+    const agents = addGameTeam(project, req.body?.templateIds);
+    res.status(201).json({ project, agents, summary: { ...projectSummary(project), workingCount: getWorkingCount(project.id) } });
+  });
+
   app.post('/api/projects/:id/employees', (req, res) => {
     const project = getProject(req.params.id);
     const result = addEmployee(project, req.body || {});
@@ -387,6 +405,8 @@ export async function startNexusServer({
     if (getActiveRun(project.id, agentId)) {
       throw new HttpError(409, 'Stop this employee’s current run before letting them go.');
     }
+    // Their last result still gets its report.
+    if (gateActive(project.agents[agentId])) acceptAsIs(project, agentId);
     const queue = project.agents[agentId]?.queue || [];
     const result = fireEmployee(project, agentId);
     dropQueue(project, agentId, queue);
@@ -481,6 +501,49 @@ export async function startNexusServer({
       extraUserMessage,
     });
     res.status(202).json({ ...result, feedbackId: saved?.feedbackId || null, screenshot: saved?.relPath || null });
+  });
+
+  app.post('/api/projects/:id/references', async (req, res) => {
+    res.status(201).json(await saveReference(getProject(req.params.id), req.query.name, req));
+  });
+
+  app.post('/api/projects/:id/agents/:agentId/accept', (req, res) => {
+    const project = getProject(req.params.id);
+    acceptAsIs(project, req.params.agentId);
+    res.json({ ok: true });
+  });
+
+  // The founder points at a fault in a model, world or video; the agent starts on it at once.
+  app.post('/api/projects/:id/studio-issue', (req, res) => {
+    const project = getProject(req.params.id);
+    const body = req.body || {};
+    const agent = agentOf(project, String(body.agentId || ''));
+    if (!agent) throw new HttpError(404, 'Choose who should fix this.');
+    const type = ISSUE_TYPES.find((t) => t.id === body.type);
+    if (!type) throw new HttpError(400, 'Choose what kind of issue this is.');
+    const description = String(body.description || '').trim();
+    if (description.length < 3) throw new HttpError(400, 'Describe what is wrong so the agent knows what to fix.');
+    if (description.length > 4000) throw new HttpError(400, 'The description must be 4,000 characters or fewer.');
+    const abs = resolveProjectAsset(project, String(body.file || ''));
+    if (!abs) throw new HttpError(404, 'That file is no longer in the project.');
+    const file = path.relative(project.folder, abs).split(path.sep).join('/');
+    const title = String(body.title || path.basename(file)).replace(/\s+/g, ' ').trim().slice(0, 120);
+    const marks = cleanMarks(body.marks);
+    const saved = saveFeedbackScreenshot(project, body.screenshotDataUrl);
+    const result = runOrQueue(
+      project,
+      agent.id,
+      {
+        message: issueMessage({ agent, file, title, type: type.id, marks, description, screenshot: saved?.absPath }),
+        kind: 'visual',
+        extraUserMessage: {
+          ...(saved ? { attachments: [{ type: 'image', path: saved.relPath }] } : {}),
+          visual: { feedbackId: saved?.feedbackId || null, url: '', file, issue: type.label, marks, title, description, screenshot: saved?.relPath || null },
+        },
+      },
+      { first: true }
+    );
+    res.status(202).json(result);
   });
 
   app.get('/api/projects/:id/frames', (req, res) => {
@@ -691,7 +754,7 @@ export async function startNexusServer({
     if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     );
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(indexHtml);

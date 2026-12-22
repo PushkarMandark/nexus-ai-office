@@ -15,6 +15,7 @@ import type {
   ProjectSummary,
   ProviderStatus,
   TaskReview,
+  FrameSequence,
 } from './types';
 import { OfficeScene, type FocusRequest } from './three/OfficeScene';
 import { WindowBar } from './components/WindowBar';
@@ -28,6 +29,7 @@ import { GoalModal } from './components/GoalModal';
 import { PerformanceModal } from './components/PerformanceModal';
 import { TaskReportModal } from './components/TaskReportModal';
 import { FrameStudio } from './components/FrameStudio';
+import { GameTeamModal } from './components/GameTeamModal';
 import { VisualReviewModal } from './components/VisualReviewModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { WelcomeOverlay } from './components/WelcomeOverlay';
@@ -59,6 +61,9 @@ export default function App() {
   const [showAddEmployee, setShowAddEmployee] = useState(false);
   const [showTeamTask, setShowTeamTask] = useState(false);
   const [showFrames, setShowFrames] = useState(false);
+  const [frameVersion, setFrameVersion] = useState(0);
+  const [showGameTeam, setShowGameTeam] = useState(false);
+  const [frameStartId, setFrameStartId] = useState<string | null>(null);
   const [frameCount, setFrameCount] = useState(0);
   const [performance, setPerformance] = useState<Performance | null>(null);
   const [showPerformance, setShowPerformance] = useState(false);
@@ -108,12 +113,12 @@ export default function App() {
   );
   teamMapRef.current = teamMap;
 
-  const notify = useCallback((text: string, kind: ToastKind = 'info') => {
+  const notify = useCallback((text: string, kind: ToastKind = 'info', action?: ToastItem['action']) => {
     const id = ++toastSeq.current;
-    setToasts((prev) => [...prev.slice(-3), { id, kind, text }]);
+    setToasts((prev) => [...prev.slice(-3), { id, kind, text, action }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, kind === 'error' ? 6500 : 4600);
+    }, action ? 15000 : kind === 'error' ? 6500 : 4600);
   }, []);
 
   const dismissToast = useCallback((id: number) => {
@@ -266,11 +271,27 @@ export default function App() {
     setGoal(null);
     setShowGoal(false);
 
-    const refreshFrames = () => {
+    // Newest video or model seen so far; null until the first scan, so old work is not announced.
+    let newest: number | null = null;
+    const refreshFrames = (by?: string) => {
       api
         .frames(pid)
         .then((res) => {
-          if (!cancelled) setFrameCount(res.sequences.length);
+          if (cancelled) return;
+          setFrameCount(res.sequences.length);
+          const last = res.sequences.reduce<FrameSequence | null>((a, s) => ((s.updatedAt || 0) > (a?.updatedAt || 0) ? s : a), null);
+          const isNew = newest !== null && (last?.updatedAt || 0) > newest;
+          newest = Math.max(newest || 0, last?.updatedAt || 0);
+          if (by) setFrameVersion((n) => n + 1);
+          if (by && last && isNew) {
+            notify(`${by} made ${last.model ? 'a 3D model' : last.video?.audio ? 'a sound' : last.video ? 'a video' : 'pictures'}: ${last.title}`, 'success', {
+              label: last.video?.audio ? 'Listen' : last.video ? 'Watch' : 'Look',
+              run: () => {
+                setFrameStartId(last.id);
+                setShowFrames(true);
+              },
+            });
+          }
         })
         .catch(() => {});
     };
@@ -329,7 +350,7 @@ export default function App() {
 
         if (ev.type === 'run:started') {
           applyRunStarted(pid, ev.run, ev.userMessage);
-          if (ev.userMessage?.kind === 'visual') setDraftClearToken((n) => n + 1);
+          if (ev.userMessage?.kind === 'visual' && !ev.userMessage.visual?.file) setDraftClearToken((n) => n + 1);
           bumpProject(pid, ev.projectUpdatedAt);
           return;
         }
@@ -386,7 +407,7 @@ export default function App() {
             };
           });
           bumpProject(pid, projectUpdatedAt);
-          refreshFrames();
+          refreshFrames(status === 'done' ? teamMapRef.current[agentId]?.firstName || 'An agent' : undefined);
           if (status === 'error') {
             notify(`${teamMapRef.current[agentId]?.firstName || 'An agent'}'s run hit a snag — open the chat for details.`, 'error');
           }
@@ -397,6 +418,14 @@ export default function App() {
           setProject((prev) => {
             const st = prev?.id === pid ? prev.agents[agentId] : null;
             return prev && st ? { ...prev, agents: { ...prev.agents, [agentId]: { ...st, queue, queueHeld } } } : prev;
+          });
+          return;
+        }
+        if (ev.type === 'gate') {
+          const { agentId, gate } = ev;
+          setProject((prev) => {
+            const st = prev?.id === pid ? prev.agents[agentId] : null;
+            return prev && st ? { ...prev, agents: { ...prev.agents, [agentId]: { ...st, gate } } } : prev;
           });
           return;
         }
@@ -716,6 +745,30 @@ export default function App() {
     [notify]
   );
 
+  const handleHireGameTeam = useCallback(
+    async (templateIds: string[]) => {
+      const pid = activeIdRef.current;
+      if (!pid) throw new Error('No active project.');
+      const res = await api.hireGameTeam(pid, templateIds);
+      if (activeIdRef.current !== pid) return;
+      setProject(res.project);
+      setChats((prev) => ({ ...Object.fromEntries(res.agents.map((a) => [a.id, []])), ...prev }));
+      setProjects((prev) => prev.map((p) => (p.id === pid ? { ...p, updatedAt: res.summary.updatedAt } : p)));
+      setShowGameTeam(false);
+      setShowAddEmployee(false);
+      notify(`${res.agents.length} game specialists joined the office. Give the first goal to the Game Director.`, 'success');
+    },
+    [notify]
+  );
+
+  const handleHireOne = useCallback(async (templateId: string) => {
+    const pid = activeIdRef.current;
+    if (!pid) throw new Error('No active project.');
+    const res = await api.hireGameTeam(pid, [templateId]);
+    setProject((prev) => (prev?.id === pid ? res.project : prev));
+    return res.agents[0].id;
+  }, []);
+
   const handleVisualReview = useCallback((agentId: string, contextText = '') => {
     setVisualReview({ agentId, context: contextText });
   }, []);
@@ -842,7 +895,7 @@ export default function App() {
   const selectedMessages = selectedAgent ? chats[selectedAgent.id] || [] : [];
   const fireTarget = fireTargetId ? teamMap[fireTargetId] || null : null;
   const otherDialogOpen =
-    showNewProject || showAddEmployee || showTeamTask || showFrames || showPerformance || showGoal || Boolean(visualReview || fireTargetId || deleteTarget);
+    showNewProject || showAddEmployee || showGameTeam || showTeamTask || showFrames || showPerformance || showGoal || Boolean(visualReview || fireTargetId || deleteTarget);
   const pendingReports = performance?.waiting.filter((r) => r.status === 'pending') || [];
   const report =
     pendingReports.find((r) => r.id === openReportId) ||
@@ -925,7 +978,10 @@ export default function App() {
             onOpenFolder={() => void handleOpenFolder()}
             onCopyPath={handleCopyPath}
             onTeamTask={() => setShowTeamTask(true)}
-            onOpenFrames={() => setShowFrames(true)}
+            onOpenFrames={() => {
+              setFrameStartId(null);
+              setShowFrames(true);
+            }}
             goal={goal}
             onOpenGoal={() => setShowGoal(true)}
             waitingCount={pendingReports.length}
@@ -1005,6 +1061,9 @@ export default function App() {
               onRemoveQueued={async (agentId, itemId) => {
                 await api.removeQueued(activeProject.id, agentId, itemId);
               }}
+              onAcceptAsIs={async (agentId) => {
+                if (project) await api.acceptAsIs(project.id, agentId);
+              }}
               onResumeQueue={async (agentId) => {
                 await api.resumeQueue(activeProject.id, agentId);
               }}
@@ -1039,7 +1098,12 @@ export default function App() {
           customCount={activeProject.customAgents?.length || 0}
           onClose={() => setShowAddEmployee(false)}
           onCreate={handleAddEmployee}
+          onGameTeam={() => setShowGameTeam(true)}
         />
+      )}
+
+      {activeProject && (
+        <GameTeamModal open={showGameTeam} projectName={activeProject.name} team={team} onClose={() => setShowGameTeam(false)} onHire={handleHireGameTeam} />
       )}
 
       {activeProject && (
@@ -1053,7 +1117,7 @@ export default function App() {
       )}
 
       {activeProject && (
-        <FrameStudio open={showFrames} project={activeProject} onClose={() => setShowFrames(false)} onNotify={notify} />
+        <FrameStudio open={showFrames} startId={frameStartId} project={activeProject} team={team} busyIds={Object.keys(runs)} version={frameVersion} onHire={handleHireOne} onClose={() => setShowFrames(false)} onNotify={notify} />
       )}
 
       {activeProject && visualReview && teamMap[visualReview.agentId] && (
@@ -1085,6 +1149,15 @@ export default function App() {
           agentMap={teamMap}
           onClose={() => setShowPerformance(false)}
           onOpenReport={setOpenReportId}
+          quality={project?.quality || 'full'}
+          onQuality={(quality) => {
+            const pid = project?.id;
+            if (!pid) return;
+            api
+              .setQuality(pid, quality)
+              .then(() => setProject((prev) => (prev?.id === pid ? { ...prev, quality } : prev)))
+              .catch((err) => notify(err instanceof Error ? err.message : 'The setting could not be saved.', 'error'));
+          }}
         />
       )}
 

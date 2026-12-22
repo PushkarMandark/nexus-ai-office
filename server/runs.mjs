@@ -25,6 +25,7 @@ import {
   relativeLabel,
   summarizeCommand,
 } from './thoughts.mjs';
+import { studioGuide, studioGuideKey } from './studio.mjs';
 
 // A run is stopped when its CLI has gone silent, not when it has merely taken long: real builds and
 // test suites pass 20 minutes easily, and every output line resets the silence clock. The overall
@@ -78,6 +79,12 @@ export const emitToProject = (projectId, event) => emit(projectId, event);
 let runFinished = () => {};
 export const onEveryRunFinished = (fn) => {
   runFinished = fn;
+};
+
+/** The quality check may keep a report back until the result is good; it registers here for the same reason. */
+let holdReport = () => false;
+export const onBeforeReport = (fn) => {
+  holdReport = fn;
 };
 
 export function emitPerformance(project) {
@@ -142,7 +149,8 @@ function buildRoleBrief(project, agent) {
   const teamDirectory = teamOf(project).map((a) => `- ${a.id}: ${a.role} (${a.name})${a.custom ? ' [custom employee]' : ''}`).join('\n');
   const pipeline = (agent.pipeline || []).map((step, i) => `${i + 1}. ${step}`).join('\n');
   const sources = (agent.github || []).map((g) => `- ${g.repo} — ${g.why}`).join('\n');
-  const frameSection = FRAME_ROLES.has(agent.id) ? `\n\n${FRAME_GUIDE}` : '';
+  const studio = studioGuide(agent);
+  const frameSection = [FRAME_ROLES.has(agent.id) || studio ? FRAME_GUIDE : '', studio].filter(Boolean).map((s) => `\n\n${s}`).join('');
   return [
     `You are ${agent.name}, the ${agent.role} at Nexus AI Office.`,
     `Workspace folder: ${project.folder}`,
@@ -186,7 +194,7 @@ function buildFreshPrompt(project, agent, message) {
 
 function addThought(run, kind, text) {
   if (run.finished) return;
-  const t = makeThought(kind, String(text ?? '').replace(/\[\[\s*nexus-(?:goal|relay)[\s\S]*/i, '')); // control blocks are not for people
+  const t = makeThought(kind, String(text ?? '').replace(/\[\[\s*nexus-(?:goal|relay|check)[\s\S]*/i, '')); // control blocks are not for people
   if (!t.text) return;
   if (run.thought && run.thought.text === t.text) return;
   run.thought = t;
@@ -1135,6 +1143,10 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
   const rawContent = content;
   if (run.goal) content = content.replace(/\[\[nexus-goal\]\][\s\S]*?(\[\[\/nexus-goal\]\]|$)/g, '').trim() || 'Decided the next step.';
 
+  // The verdict of a quality check is read by server/quality.mjs.
+  run.rawContent = content;
+  if (run.gate?.role === 'review') content = content.replace(/\[\[nexus-check\]\][\s\S]*?(\[\[\/nexus-check\]\]|$)/g, '').trim() || 'Finished the second look.';
+
   // Agent-to-agent relays: parse [[nexus-relay]] directives, strip them from the visible
   // answer, reserve budget and queue teammates. Auto-replies are routed back to requesters.
   let relays = [];
@@ -1147,7 +1159,7 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
   // Persist the CLI session id for future token-lean resumes.
   if (run.sessionId && SESSION_RE.test(run.sessionId)) {
     agentState.sessions = agentState.sessions || {};
-    agentState.sessions[run.model.provider] = { id: run.sessionId, updatedAt: new Date().toISOString() };
+    agentState.sessions[run.model.provider] = { id: run.sessionId, updatedAt: new Date().toISOString(), ...(run.studioKey ? { studio: run.studioKey } : {}) };
   }
 
   const now = Date.now();
@@ -1200,7 +1212,7 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
   });
 
   try {
-    if (recordFinishedRun(project, run, message)) emitPerformance(project);
+    if (!holdReport(project, run, message) && recordFinishedRun(project, run, message)) emitPerformance(project);
   } catch (err) {
     console.warn('[nexus] could not record the task report:', err.message);
   }
@@ -1220,7 +1232,7 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
 /* Public run API                                                      */
 /* ------------------------------------------------------------------ */
 
-export function startAgentRun(project, agentId, { runId = newId('run'), message, kind = 'task', from = null, relay = null, goal = null, display = null, extraInstruction = null, extraUserMessage = null }) {
+export function startAgentRun(project, agentId, { runId = newId('run'), message, kind = 'task', from = null, relay = null, goal = null, gate = null, display = null, extraInstruction = null, extraUserMessage = null }) {
   const agent = agentOf(project, agentId);
   if (!agent) throw new HttpError(404, 'Unknown team member.');
   const agentState = project.agents[agentId];
@@ -1263,6 +1275,9 @@ export function startAgentRun(project, agentId, { runId = newId('run'), message,
   let existingSession = agentState.sessions?.[model.provider]?.id || null;
   if (existingSession && !SESSION_RE.test(existingSession)) existingSession = null;
   let prompt = existingSession ? text : buildFreshPrompt(project, agent, text);
+  // A running session was briefed earlier: tell it once when its video and 3D programs change.
+  const studioKey = studioGuideKey(agent);
+  if (existingSession && studioKey && agentState.sessions[model.provider].studio !== studioKey) prompt += `\n\n${studioGuide(agent)}`;
   const improvement = pipDirective(project, agentId);
   if (improvement) prompt += `\n\n# Performance improvement plan\n${improvement}`;
   if (extraInstruction) prompt += `\n\n# Team lead directive\n${extraInstruction}`;
@@ -1281,7 +1296,7 @@ export function startAgentRun(project, agentId, { runId = newId('run'), message,
     }
   } else {
     const [budget, maxDepth] =
-      kind === 'goal'
+      kind === 'goal' || gate?.role === 'review'
         ? [0, 0] // the goal engine hands out the work itself
         : kind === 'team'
         ? [RELAY_TEAM_BUDGET, RELAY_TEAM_DEPTH]
@@ -1317,6 +1332,7 @@ export function startAgentRun(project, agentId, { runId = newId('run'), message,
     effort,
     startedAt,
     sessionId: existingSession,
+    studioKey,
     resumed: Boolean(existingSession),
     prompt,
     child: null,
@@ -1338,6 +1354,7 @@ export function startAgentRun(project, agentId, { runId = newId('run'), message,
     elapsedMs: 0,
     task: text,
     goal,
+    gate,
     finished: false,
     pendingTools: new Map(),
     toolsSeen: new Set(),

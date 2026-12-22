@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Star, TrendingUp, X } from 'lucide-react';
 import { formatRelative } from '../api';
-import type { AgentDef, Performance } from '../types';
+import type { AgentDef, Performance, QualityLevel } from '../types';
 import { AgentAvatar } from './AgentAvatar';
 
 const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 const monthLabel = (m: string) => {
   const [y, mo] = m.split('-').map(Number);
   return new Date(y, mo - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+};
+const QUALITY_HINT: Record<QualityLevel, string> = {
+  full: 'Nexus measures finished models, videos, sound, effects and screens. A colleague then looks at them, and faults go back to the maker by themselves, up to three times. Uses extra runs of your CLI.',
+  measure: 'Nexus measures the finished files and sends faults back. No colleague looks at the result.',
+  off: 'You get every result straight away, unchecked.',
 };
 const PIP_EVENTS = { started: 'PIP started', extended: 'PIP extended', passed: 'Passed PIP' } as const;
 
@@ -16,9 +21,11 @@ type PerformanceModalProps = {
   agentMap: Record<string, AgentDef>;
   onClose: () => void;
   onOpenReport: (reviewId: string) => void;
+  quality: QualityLevel;
+  onQuality: (level: QualityLevel) => void;
 };
 
-export function PerformanceModal({ performance: p, agentMap, onClose, onOpenReport }: PerformanceModalProps) {
+export function PerformanceModal({ performance: p, agentMap, onClose, onOpenReport, quality, onQuality }: PerformanceModalProps) {
   const [month, setMonth] = useState(p.month);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -50,6 +57,18 @@ export function PerformanceModal({ performance: p, agentMap, onClose, onOpenRepo
           </div>
           <button type="button" className="icon-btn modal__close" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
+
+        <label className="perf-quality">
+          <span>
+            <strong>Check results before I get them</strong>
+            {QUALITY_HINT[quality]}
+          </span>
+          <select value={quality} onChange={(e) => onQuality(e.target.value as QualityLevel)}>
+            <option value="full">Measure and second look</option>
+            <option value="measure">Measure only</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
 
         {p.waiting.length > 0 && (
           <section className="perf-waiting" aria-label="Waiting for feedback">

@@ -8,6 +8,7 @@
  */
 import crypto from 'node:crypto';
 import { HttpError, agentOf, saveProject, teamOf } from './projects.mjs';
+import { gateActive, gateStepLost } from './quality.mjs';
 import { recordFinishedRun } from './performance.mjs';
 import { emitPerformance, emitToProject, getActiveRun, startAgentRun } from './runs.mjs';
 
@@ -32,11 +33,12 @@ function commit(project, agentId) {
  */
 export function runOrQueue(project, agentId, params, { first = false } = {}) {
   const state = stateOf(project, agentId);
-  const waiting = state.queue?.length && !state.queueHeld;
+  // New work also waits while the last result is still being checked: a correction builds on it.
+  const waiting = (state.queue?.length && !state.queueHeld) || gateActive(state);
   if (!getActiveRun(project.id, agentId) && (first || !waiting)) {
     try {
       const started = startAgentRun(project, agentId, params);
-      if (state.queueHeld) {
+      if (state.queueHeld && !params.gate) {
         state.queueHeld = null;
         commit(project, agentId);
       }
@@ -61,13 +63,22 @@ export function runOrQueue(project, agentId, params, { first = false } = {}) {
 export function pumpQueues(projects) {
   const next = projects
     .flatMap((project) => teamOf(project).map((agent) => ({ project, agentId: agent.id, state: project.agents[agent.id] })))
-    .filter(({ project, agentId, state }) => state?.queue?.length && !state.queueHeld && !getActiveRun(project.id, agentId))
+    .filter(({ project, agentId, state }) => {
+      const head = state?.queue?.[0];
+      // Steps of a quality check go ahead; everything else waits for the founder or for the end of the check.
+      return head && (head.params.gate || (!state.queueHeld && !gateActive(state))) && !getActiveRun(project.id, agentId);
+    })
     .sort((a, b) => a.state.queue[0].ts.localeCompare(b.state.queue[0].ts));
   for (const { project, agentId, state } of next) {
     const item = state.queue.shift();
     try {
       startAgentRun(project, agentId, item.params);
     } catch (err) {
+      if (item.params.gate && !isBusy(err)) {
+        gateStepLost(project, item.params, err.message);
+        commit(project, agentId);
+        continue;
+      }
       state.queue.unshift(item);
       if (isBusy(err)) continue;
       state.queueHeld = err.message;
@@ -78,7 +89,7 @@ export function pumpQueues(projects) {
 
 export function holdQueueAfter(project, run, message) {
   const state = project.agents[run.agentId];
-  if (run.goal || message.status === 'done' || !state?.queue?.length) return;
+  if (run.goal || run.gate?.role === 'review' || message.status === 'done' || !state?.queue?.length) return;
   state.queueHeld = message.status === 'stopped' ? 'You stopped the last task.' : 'The last task failed.';
   commit(project, run.agentId);
 }
@@ -90,6 +101,7 @@ export function resumeQueue(project, agentId) {
 
 /** A correction that will not happen gives its report back to the founder. */
 function dropped(project, agentId, item) {
+  if (item.params.gate) gateStepLost(project, item.params, 'The next step of the check was removed.');
   if (item.params.kind !== 'rework') return;
   const message = { status: 'stopped', ts: new Date().toISOString(), content: '' };
   if (recordFinishedRun(project, { runId: item.params.runId, agentId, kind: 'rework' }, message)) emitPerformance(project);

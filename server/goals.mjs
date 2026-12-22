@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError, agentOf, teamOf } from './projects.mjs';
+import { measuredFaults } from './quality.mjs';
 import { recordFinishedRun } from './performance.mjs';
 import { emitPerformance, emitToProject, getActiveRun, startAgentRun, stopAgentRun } from './runs.mjs';
 
@@ -114,7 +115,7 @@ ${goal.guidance.length ? `\nAdded by the founder:\n${goal.guidance.map((g) => `-
 Criteria:
 ${goal.criteria.map((c) => `- ${c.text}`).join('\n')}
 
-Check each criterion yourself in the workspace: open the files, run the build, the tests or the app. Do not fix anything and do not trust summaries. Also say so if the criteria are met but the goal itself is not.
+Check each criterion yourself in the workspace: open the files, run the build, the tests or the app. Look at pictures, stills or previews of everything visual; Nexus measures the files itself afterwards. Do not fix anything and do not trust summaries. Also say so if the criteria are met but the goal itself is not.
 
 End your reply with exactly one block (valid JSON):
 [[nexus-goal]]
@@ -161,6 +162,7 @@ function pause(goal, reason) {
 export function pumpGoal(project) {
   const goal = getGoal(project);
   if (!goal || goal.status !== 'active' || retryTimers.has(project.id)) return;
+  if (goal.phase === 'measure') return measureGoal(project, goal);
   let changed = false;
 
   const start = (agentId, message, step, display) => {
@@ -259,6 +261,37 @@ function countFailure(project, goal, why) {
   retryTimers.set(project.id, timer);
 }
 
+/**
+ * The checker is content. Before the founder hears "reached", Nexus measures everything the team has made; faults go
+ * back to the lead like an unfavourable check. Faults that were reported before and are still there were left on purpose.
+ */
+const measuring = new Set();
+function measureGoal(project, goal) {
+  if (measuring.has(goal.id)) return;
+  measuring.add(goal.id);
+  measuredFaults(project, Date.parse(goal.startedAt))
+    .catch(() => [])
+    .then((faults) => {
+      measuring.delete(goal.id);
+      if (getGoal(project) !== goal || goal.phase !== 'measure' || goal.status !== 'active') return;
+      const known = new Set(goal.knownFaults || []);
+      const plain = (f) => f.replace(/[\d.]+/g, '#');
+      const fresh = faults.filter((f) => !known.has(plain(f)));
+      if (fresh.length) {
+        goal.knownFaults = [...known, ...fresh.map(plain)].slice(-300);
+        goal.verdict = `Nexus measured the finished files and found faults. Have each corrected by the right specialist; if one is intended, say why in your summary.\n${fresh.slice(0, 30).map((f) => `- ${f}`).join('\n')}`;
+        goal.phase = 'lead';
+        log(goal, `Nexus measured the files: ${fresh.length} fault${fresh.length === 1 ? '' : 's'} to correct first.`);
+      } else reached(project, goal, { content: goal.checkReport || '' });
+      commit(project, goal);
+      afterMeasuring();
+    });
+}
+let afterMeasuring = () => {};
+export const onGoalMeasured = (fn) => {
+  afterMeasuring = fn;
+};
+
 function reached(project, goal, message) {
   goal.status = 'reached';
   goal.reachedAt = new Date().toISOString();
@@ -299,7 +332,10 @@ export function onRunFinished(project, run, message, rawContent) {
         } else if (goal.phase === 'verify') {
           goal.fails = 0;
           goal.badReply = false;
-          if (reply.status === 'reached' && reply.criteria.every((c) => c.met)) reached(project, goal, message);
+          if (reply.status === 'reached' && reply.criteria.every((c) => c.met)) {
+            goal.phase = 'measure';
+            goal.checkReport = message.content;
+          }
           else {
             goal.verdict = message.content;
             const open = new Set(reply.criteria.filter((c) => !c.met).map((c) => c.text));

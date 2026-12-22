@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Info, LoaderCircle, MapPin, Palette, Sparkles, UserPlus, X } from 'lucide-react';
+import { FileText, Gamepad2, Info, LoaderCircle, MapPin, Palette, Sparkles, UserPlus, X } from 'lucide-react';
 import {
   AVATAR_PRESETS,
   DRESS_COLORS,
@@ -16,6 +16,8 @@ type NewEmployeeModalProps = {
   projectName: string;
   customCount: number;
   onClose: () => void;
+  /** Opens the window that hires a whole game team. */
+  onGameTeam: () => void;
   onCreate: (payload: {
     name: string;
     age: number;
@@ -31,7 +33,7 @@ type NewEmployeeModalProps = {
   }) => Promise<void>;
 };
 
-export function NewEmployeeModal({ open, projectName, customCount, onClose, onCreate }: NewEmployeeModalProps) {
+export function NewEmployeeModal({ open, projectName, customCount, onClose, onCreate, onGameTeam }: NewEmployeeModalProps) {
   const [name, setName] = useState('');
   const [age, setAge] = useState('28');
   const [gender, setGender] = useState('Prefer not to say');
@@ -216,6 +218,9 @@ export function NewEmployeeModal({ open, projectName, customCount, onClose, onCr
                     <strong>Start from a Job Description template</strong>
                     <small>Pick a role JD to prefill the job description and suggested look — then edit anything below.</small>
                   </div>
+                  <button type="button" className="fs-toggle" onClick={onGameTeam} disabled={submitting}>
+                    <Gamepad2 size={13} /> Game team
+                  </button>
                 </div>
                 <div className="select-wrap">
                   <select

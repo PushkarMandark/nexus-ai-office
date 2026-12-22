@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENTS, AGENT_MAP, FRAME_GUIDE, defaultAgentsState } from '../shared/catalog.js';
-import { AVATAR_PRESETS, GENDERS, buildCustomAgent } from '../shared/employees.js';
+import { AVATAR_PRESETS, GENDERS, MAX_TEAM, buildCustomAgent } from '../shared/employees.js';
+import { gameTemplate } from '../shared/game-studio.js';
 import { getCatalogModels, getModelById } from './catalog-service.mjs';
 
 export class HttpError extends Error {
@@ -588,7 +589,7 @@ export function resetAgentSession(project, agentId) {
 export function addEmployee(project, input) {
   if (!Array.isArray(project.customAgents)) project.customAgents = [];
   const team = teamOf(project);
-  if (team.length >= 30) throw new HttpError(400, 'The office floor is full (30 specialists max).');
+  if (team.length >= MAX_TEAM) throw new HttpError(400, `The office floor is full (${MAX_TEAM} specialists max).`);
   const name = String(input?.name ?? '').trim();
   const role = String(input?.role ?? '').trim();
   if (name.length < 2) throw new HttpError(400, 'Employee name needs at least 2 characters.');
@@ -627,7 +628,7 @@ export function addEmployee(project, input) {
   const usedSlots = new Set(project.customAgents.map((a) => `${a.row}:${a.col}`));
   let slotRow = 2;
   let slotCol = 1;
-  search: for (let r = 2; r <= 6; r++) {
+  search: for (let r = 2; r <= 8; r++) {
     for (const c of CUSTOM_COLS) {
       if (!usedSlots.has(`${r}:${c}`)) {
         slotRow = r;
@@ -655,6 +656,31 @@ export function addEmployee(project, input) {
   ensurePlaybooks(project);
   saveProject(project);
   return { agent, state: project.agents[agent.id] };
+}
+
+/** Hire several game specialists at once. All or nothing, and nobody who is already on the floor twice. */
+export function addGameTeam(project, templateIds) {
+  const here = new Set(teamOf(project).map((a) => a.jdTemplateId));
+  const templates = [...new Set(Array.isArray(templateIds) ? templateIds : [])].filter((id) => !here.has(id)).map(gameTemplate);
+  if (templates.includes(null)) throw new HttpError(400, 'That is not a game team role.');
+  if (!templates.length) throw new HttpError(400, 'Choose at least one specialist who is not on the team yet.');
+  const free = MAX_TEAM - teamOf(project).length;
+  if (templates.length > free) throw new HttpError(400, `There are ${free} free desks, but you chose ${templates.length} specialists.`);
+  return templates.map(
+    (t, i) =>
+      addEmployee(project, {
+        name: t.person,
+        role: t.role,
+        age: 27 + ((i * 7) % 24),
+        avatarId: t.suggestedAvatar,
+        dressColor: t.suggestedDress,
+        summary: t.summary,
+        jdTemplateId: t.id,
+        skillsText: t.skills.join('\n'),
+        tasksText: t.responsibilities.join('\n'),
+        githubText: t.github.map((g) => `${g.repo} — ${g.why}`).join('\n'),
+      }).agent
+  );
 }
 
 /**
