@@ -11,6 +11,7 @@ import {
   makeTvGameTexture,
   useOwnTexture,
 } from './textures';
+import { useStill } from './motion';
 
 /**
  * Front-right game lounge (moves forward with extra desk rows): a glowing TV on a media stand
@@ -30,8 +31,9 @@ export function GameLounge({ lightsOff = false, extraRows = 0 }: { lightsOff?: b
   const tvLightRef = useRef<THREE.PointLight>(null);
   const arcadeLightRef = useRef<THREE.PointLight>(null);
 
+  const still = useStill();
   useFrame((state) => {
-    const t = state.clock.elapsedTime;
+    const t = still ? 0 : state.clock.elapsedTime;
     const flicker = 0.86 + Math.sin(t * 7.3) * 0.06 + Math.sin(t * 17.1) * 0.035;
     if (tvGlowRef.current) tvGlowRef.current.opacity = (lightsOff ? 0.5 : 0.15) * flicker;
     if (arcadeGlowRef.current) arcadeGlowRef.current.opacity = (lightsOff ? 0.46 : 0.14) * flicker;

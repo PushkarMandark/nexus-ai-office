@@ -102,6 +102,12 @@ export default function App() {
       /* ignore */
     }
   }, [lightsOff]);
+  // Kept in a cookie: the desktop app gets a new port at every start, and localStorage is per port.
+  const [still, setStill] = useState(() => /(^|; )nexus-animations-off=1/.test(document.cookie));
+  useEffect(() => {
+    document.documentElement.classList.toggle('is-still', still);
+    document.cookie = `nexus-animations-off=${still ? 1 : 0}; max-age=31536000; path=/; samesite=strict`;
+  }, [still]);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
@@ -1105,6 +1111,7 @@ export default function App() {
               showOverlays={showOverlays}
               autoRotate={autoRotate}
               lightsOff={lightsOff}
+              still={still}
               reservedIds={goalReserved}
               onSelectAgent={selectAgent}
               onOpenApproval={handleOpenApproval}
@@ -1122,11 +1129,13 @@ export default function App() {
             autoRotate={autoRotate}
             showOverlays={showOverlays}
             lightsOff={lightsOff}
+            still={still}
             onOpenSidebar={() => setSidebarOpen(true)}
             onOverview={goOverview}
             onToggleAutoRotate={() => setAutoRotate((v) => !v)}
             onToggleOverlays={() => setShowOverlays((v) => !v)}
             onToggleLights={() => setLightsOff((v) => !v)}
+            onToggleStill={() => setStill((v) => !v)}
             approvalCount={pendingApprovalIds.length}
             onOpenApproval={() => {
               if (pendingApprovalIds[0]) setApprovalAgentId(pendingApprovalIds[0]);

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
@@ -6,6 +6,7 @@ import type { AgentDef } from '../types';
 import { Forearm, Head, Shoe, Torso, UpperArm } from './CharacterParts';
 import { CHAR_LOCAL } from './layout';
 import { StaticBatch } from './StaticBatch';
+import { useStill } from './motion';
 
 type CharacterProps = {
   agent: AgentDef;
@@ -285,8 +286,9 @@ export function Headphones({ color, accent }: { color: string; accent: string })
   );
 }
 
-export function Character({ agent, working, selected, fired = false, away = false, onSelect }: CharacterProps) {
+export const Character = memo(function Character({ agent, working, selected, fired = false, away = false, onSelect }: CharacterProps) {
   const a = agent.appearance;
+  const still = useStill();
   const phase = useMemo(() => (agent.row * 5 + agent.col) * 0.83 + 0.4, [agent.row, agent.col]);
 
   const avatarRef = useRef<THREE.Group>(null);
@@ -309,7 +311,8 @@ export function Character({ agent, working, selected, fired = false, away = fals
   const headphoneColor = a.headphonesColor || '#2b3742';
 
   useFrame((state, delta) => {
-    const t = state.clock.elapsedTime;
+    // Standing still, time is frozen, so a redraw always finds everyone in the same pose.
+    const t = still ? 0 : state.clock.elapsedTime;
     const speed = 11.5;
 
     // When the agent walks off on an idle break, hide the seated figure but keep the empty chair.
@@ -376,7 +379,7 @@ export function Character({ agent, working, selected, fired = false, away = fals
     // Torso breathing / leaning into the keyboard
     if (bodyRef.current) {
       bodyRef.current.position.y = 0.82 + (working ? Math.abs(Math.sin(t * speed * 0.5 + phase)) * 0.008 : Math.sin(t * 1.4 + phase) * 0.006);
-      bodyRef.current.rotation.x = THREE.MathUtils.lerp(bodyRef.current.rotation.x, working ? 0.055 : selected ? 0.0 : 0.025, Math.min(1, delta * 4));
+      bodyRef.current.rotation.x = THREE.MathUtils.lerp(bodyRef.current.rotation.x, working ? 0.055 : selected ? 0.0 : 0.025, still ? 1 : Math.min(1, delta * 4));
     }
 
     // Head motion + blinking
@@ -393,8 +396,8 @@ export function Character({ agent, working, selected, fired = false, away = fals
     }
     if (eyesRef.current) {
       const cycle = (t * 0.7 + phase) % 3.8;
-      const blink = working ? 1 : cycle > 3.62 ? 0.12 : 1;
-      eyesRef.current.scale.y = THREE.MathUtils.lerp(eyesRef.current.scale.y, blink, 0.55);
+      const blink = working || still ? 1 : cycle > 3.62 ? 0.12 : 1;
+      eyesRef.current.scale.y = THREE.MathUtils.lerp(eyesRef.current.scale.y, blink, still ? 1 : 0.55);
     }
     if (ringRef.current) {
       const pulse = 1 + Math.sin(t * 3.2) * 0.045;
@@ -531,4 +534,4 @@ export function Character({ agent, working, selected, fired = false, away = fals
       </group>
     </group>
   );
-}
+});

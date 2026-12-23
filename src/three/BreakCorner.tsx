@@ -18,6 +18,7 @@ import {
   makeVendingTexture,
   useOwnTexture,
 } from './textures';
+import { useStill } from './motion';
 
 export type BreakState = {
   key: number;
@@ -48,10 +49,11 @@ function ShadowBlob({ w, d, opacity = 0.4 }: { w: number; d: number; opacity?: n
 function WaterCooler({ position }: { position: [number, number, number] }) {
   const label = useOwnTexture(() => makeStickyLabelTexture('WATER', '#e0f2fe', '#0369a1'), []);
   const bubbleRef = useRef<THREE.Mesh>(null);
+  const still = useStill();
   useFrame((state) => {
     const b = bubbleRef.current;
     if (!b) return;
-    const p = (state.clock.elapsedTime * 0.34) % 1;
+    const p = still ? 0.5 : (state.clock.elapsedTime * 0.34) % 1;
     b.position.y = 1.34 + p * 0.42;
     b.scale.setScalar(0.6 + Math.sin(p * Math.PI) * 0.5);
   });
@@ -142,11 +144,12 @@ function VendingMachine({ position }: { position: [number, number, number] }) {
     ['#fb7185', '#22d3ee', '#f59e0b', '#4ade80'],
   ];
   const blinkRef = useRef<THREE.Mesh>(null);
+  const still = useStill();
   useFrame((state) => {
     const b = blinkRef.current;
     if (b) {
       const m = b.material as THREE.MeshStandardMaterial;
-      m.emissiveIntensity = 1.1 + Math.sin(state.clock.elapsedTime * 3.2) * 0.5;
+      m.emissiveIntensity = 1.1 + (still ? 0 : Math.sin(state.clock.elapsedTime * 3.2) * 0.5);
     }
   });
   return (

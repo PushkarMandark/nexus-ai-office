@@ -1181,6 +1181,11 @@ textarea:focus-visible {
   color: #fff;
 }
 
+.view-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .view-btn.is-on {
   background: rgba(255, 255, 255, 0.115);
   color: #fff;
@@ -5939,6 +5944,13 @@ textarea:focus-visible {
    Responsive tuning (desktop first; still usable in smaller windows)
    ========================================================================== */
 
+/* Makes room for the project name, which the longer view pill would otherwise squeeze out. */
+@media (max-width: 1600px) {
+  .view-btn:not(.view-btn--still) span {
+    display: none;
+  }
+}
+
 @media (max-width: 1320px) {
   .sidebar {
     width: 274px;
@@ -6114,6 +6126,15 @@ textarea:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* "Disable animations" in the top bar: an endless CSS animation keeps the whole window redrawing. */
+.is-still *,
+.is-still *::before,
+.is-still *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }
 
 /* ==========================================================================

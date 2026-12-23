@@ -1,4 +1,5 @@
-import { memo, useMemo, type RefObject } from 'react';
+import { memo, useMemo, type RefObject, useCallback } from 'react';
+import type { ThreeEvent } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type { ActiveRun, AgentDef, AgentRuntime } from '../types';
@@ -409,11 +410,19 @@ function CubicleComponent({
           ? runThought?.text || 'In focus — working…'
           : agentState.lastMessage || 'Ready for a new brief.';
   const waiting = agentState.queue?.length || 0;
-  const select = () => onSelect(agent.id);
+  // Stable handlers: a new one counts as a change of the 3D scene and has the whole office redrawn.
+  const select = useCallback(() => onSelect(agent.id), [onSelect, agent.id]);
+  const clickDesk = useCallback(
+    (e: ThreeEvent<MouseEvent>) => {
+      e.stopPropagation();
+      select();
+    },
+    [select]
+  );
   const rugColor = useMemo(() => `#${new THREE.Color('#efe6d6').lerp(new THREE.Color(a.accent), 0.34).getHexString()}`, [a.accent]);
 
   return (
-    <group position={[pos.x, 0, pos.z]} onClick={(e) => { e.stopPropagation(); select(); }}>
+    <group position={[pos.x, 0, pos.z]} onClick={clickDesk}>
       {/* Soft contact shadow grounds the furniture on the pale oak floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.022, 0.12]}>
         <planeGeometry args={[4.75, 4.3]} />

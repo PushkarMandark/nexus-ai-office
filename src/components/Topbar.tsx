@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Activity, Check, Clapperboard, Copy, FolderOpen, House, KeyRound, MoonStar, Network, Orbit, PanelLeftOpen, Tags, Target, TrendingUp } from 'lucide-react';
+import { Activity, Check, Clapperboard, Copy, FolderOpen, House, KeyRound, MoonStar, Network, Orbit, PanelLeftOpen, Pause, Play, Tags, Target, TrendingUp } from 'lucide-react';
 import type { Goal, Project } from '../types';
 
 type TopbarProps = {
@@ -13,11 +13,13 @@ type TopbarProps = {
   autoRotate: boolean;
   showOverlays: boolean;
   lightsOff: boolean;
+  still: boolean;
   onOpenSidebar: () => void;
   onOverview: () => void;
   onToggleAutoRotate: () => void;
   onToggleOverlays: () => void;
   onToggleLights: () => void;
+  onToggleStill: () => void;
   approvalCount: number;
   onOpenApproval: () => void;
   onOpenWork: () => void;
@@ -42,11 +44,13 @@ export function Topbar({
   autoRotate,
   showOverlays,
   lightsOff,
+  still,
   onOpenSidebar,
   onOverview,
   onToggleAutoRotate,
   onToggleOverlays,
   onToggleLights,
+  onToggleStill,
   approvalCount,
   onOpenApproval,
   onOpenWork,
@@ -127,10 +131,11 @@ export function Topbar({
             </button>
             <button
               type="button"
-              className={`view-btn${autoRotate ? ' is-on' : ''}`}
+              className={`view-btn${autoRotate && !still ? ' is-on' : ''}`}
               onClick={onToggleAutoRotate}
-              title={autoRotate ? 'Stop auto-orbit' : 'Slowly orbit the office'}
-              aria-pressed={autoRotate}
+              disabled={still}
+              title={still ? 'Enable animations to orbit the office' : autoRotate ? 'Stop auto-orbit' : 'Slowly orbit the office'}
+              aria-pressed={autoRotate && !still}
             >
               <Orbit size={14} />
               <span>Orbit</span>
@@ -154,6 +159,15 @@ export function Topbar({
             >
               <MoonStar size={14} />
               <span>Lights off</span>
+            </button>
+            <button
+              type="button"
+              className={`view-btn view-btn--still${still ? ' is-on' : ''}`}
+              onClick={onToggleStill}
+              title={still ? 'Let the team move around the office again' : 'Everyone stays in their seat and the office stops moving, which uses less memory and power'}
+            >
+              {still ? <Play size={14} /> : <Pause size={14} />}
+              <span>{still ? 'Enable animations' : 'Disable animations'}</span>
             </button>
           </div>
           {approvalCount > 0 && (

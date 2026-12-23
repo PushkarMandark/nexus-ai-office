@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -17,10 +17,16 @@ import {
   type BreakSpot,
 } from './layout';
 import { FramePacer } from './FramePacer';
-import { OfficeRoom } from './OfficeRoom';
+import { OfficeRoom as Room } from './OfficeRoom';
 import { Cubicle } from './Cubicle';
-import { BreakCorner, BreakWalker, type BreakState } from './BreakCorner';
-import { GameLounge } from './GameLounge';
+import { BreakCorner as Corner, BreakWalker, type BreakState } from './BreakCorner';
+import { GameLounge as Lounge } from './GameLounge';
+import { StillContext, useStill } from './motion';
+
+// The room itself never changes while agents report their steps.
+const OfficeRoom = memo(Room);
+const BreakCorner = memo(Corner);
+const GameLounge = memo(Lounge);
 
 export interface FocusRequest {
   agentId: string | null;
@@ -36,6 +42,8 @@ type OfficeSceneProps = {
   showOverlays: boolean;
   autoRotate: boolean;
   lightsOff: boolean;
+  /** Animations disabled: everyone stays seated and the office is drawn only when something changes. */
+  still: boolean;
   /** Agents who must stay at their desk for an active goal (lead, checker, queued task owners). */
   reservedIds?: string[];
   onSelectAgent: (agentId: string) => void;
@@ -79,6 +87,8 @@ function easeInOutCubic(t: number) {
 
 function CameraRig({ focus, extraRows, agentMap }: { focus: FocusRequest; extraRows: number; agentMap: Record<string, AgentDef> }) {
   const camera = useThree((s) => s.camera);
+  const invalidate = useThree((s) => s.invalidate);
+  const still = useStill();
   const size = useThree((s) => s.size);
   const controls = useThree((s) => s.controls) as unknown as
     | { target: THREE.Vector3; update: () => void; addEventListener: (t: string, fn: () => void) => void; removeEventListener: (t: string, fn: () => void) => void }
@@ -113,6 +123,14 @@ function CameraRig({ focus, extraRows, agentMap }: { focus: FocusRequest; extraR
       return;
     }
     const goal = goalFor(focus.agentId, camera, size, panelWidth, extraRows, agentMap);
+    if (still) {
+      tween.current = null;
+      camera.position.copy(goal.pos);
+      controls.target.copy(goal.target);
+      controls.update();
+      invalidate();
+      return;
+    }
     tween.current = {
       t: 0,
       dur: focus.agentId ? 0.95 : 0.9,
@@ -179,7 +197,7 @@ const EMPTY_AGENT_STATE = Object.fromEntries(
   ])
 ) as Record<string, AgentRuntime>;
 
-export function Lights({ lightsOff = false }: { lightsOff?: boolean }) {
+export const Lights = memo(function Lights({ lightsOff = false }: { lightsOff?: boolean }) {
   if (lightsOff) {
     // Lights off: no office lighting. Everything is dark except a faint blue moonlight and the
     // glowing monitors / game screens (local point lights attached to each monitor in Cubicle).
@@ -244,7 +262,7 @@ export function Lights({ lightsOff = false }: { lightsOff?: boolean }) {
       <directionalLight position={[0, 8, 26]} intensity={0.14} color="#fff4e4" />
     </>
   );
-}
+});
 
 /** Animated ping-pong ball: rallies between two players or bounces for solo practice. */
 function TableTennisFx({ items }: { items: BreakState[] }) {
@@ -295,6 +313,7 @@ export function OfficeScene({
   showOverlays,
   autoRotate,
   lightsOff,
+  still,
   reservedIds,
   onSelectAgent,
   onOpenApproval,
@@ -323,8 +342,8 @@ export function OfficeScene({
   /* ---------- Idle breaks: water, tea from the vending machine, lunch, nap ---------- */
   const projectId = project?.id ?? null;
   const reservedSet = useMemo(() => new Set(reservedIds || []), [reservedIds]);
-  const liveRef = useRef({ projectId, team, states, runs, ghostIds, extraRows, reservedSet });
-  liveRef.current = { projectId, team, states, runs, ghostIds, extraRows, reservedSet };
+  const liveRef = useRef({ projectId, team, states, runs, ghostIds, extraRows, reservedSet, still });
+  liveRef.current = { projectId, team, states, runs, ghostIds, extraRows, reservedSet, still };
   const breaksRef = useRef<Record<string, BreakState>>({});
   const [breaks, setBreaks] = useState<Record<string, BreakState>>({});
   const nextBreakAtRef = useRef<Record<string, number>>({});
@@ -350,7 +369,7 @@ export function OfficeScene({
   const startBreakFor = useCallback(
     (agentId: string, kind?: BreakKind, opts?: BreakOptions): boolean => {
       const l = liveRef.current;
-      if (!l.projectId) return false;
+      if (!l.projectId || l.still) return false;
       const agent = l.team.find((a) => a.id === agentId);
       if (!agent || agentBusy(agentId)) return false;
       const current = breaksRef.current;
@@ -377,13 +396,13 @@ export function OfficeScene({
     [commitBreaks]
   );
 
-  // Reset all break activity when the floor changes.
+  // Reset all break activity when the floor changes or animations are switched.
   useEffect(() => {
     breaksRef.current = {};
     nextBreakAtRef.current = {};
     autoPausedUntilRef.current = 0;
     setBreaks({});
-  }, [projectId]);
+  }, [projectId, still]);
 
   // Working, fired or removed agents never stay on a break.
   useEffect(() => {
@@ -402,6 +421,7 @@ export function OfficeScene({
 
   // Scheduler: idle agents wander off to the break corner every so often (pure UI, zero tokens).
   useEffect(() => {
+    if (still) return;
     const tick = () => {
       const l = liveRef.current;
       if (!l.projectId) return;
@@ -449,7 +469,7 @@ export function OfficeScene({
     tick();
     const timer = window.setInterval(tick, 650);
     return () => window.clearInterval(timer);
-  }, [commitBreaks]);
+  }, [commitBreaks, still]);
 
   // Small test hook: window.dispatchEvent(new CustomEvent('nexus:break', { detail: { agentId, kind } }))
   // forces a break (kind: water | tea | lunch | nap) or clears them with { clear: true }.
@@ -497,8 +517,9 @@ export function OfficeScene({
         }}
         aria-label="3D Nexus office with ten AI specialists at their desks"
       >
+        <StillContext.Provider value={still}>
         <Suspense fallback={null}>
-          <FramePacer active={autoRotate || lightsOff} />
+          <FramePacer active={autoRotate || lightsOff} still={still} />
           <Lights lightsOff={lightsOff} />
           <OfficeRoom extraRows={extraRows} lightsOff={lightsOff} />
           <BreakCorner />
@@ -561,10 +582,11 @@ export function OfficeScene({
             maxPolarAngle={1.33}
             minAzimuthAngle={-0.82}
             maxAzimuthAngle={0.98}
-            autoRotate={autoRotate}
+            autoRotate={autoRotate && !still}
             autoRotateSpeed={0.55}
           />
         </Suspense>
+        </StillContext.Provider>
       </Canvas>
       {/* Stable portal target for desk text boxes + thought clouds (keeps Drei Html labels
           alive across re-renders and layered cleanly below app UI). */}

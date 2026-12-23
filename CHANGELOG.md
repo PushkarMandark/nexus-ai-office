@@ -4,6 +4,10 @@
 
 Nexus no longer fills up memory the longer it is used.
 
+### Added
+
+- **Disable animations** button in the top bar. Everyone goes back to their seat and stays there, and the office is drawn only when something changes. The window then uses less memory and far less processor time, also while agents work. The choice is remembered.
+
 ### Fixed
 
 - **Programs left behind by agents.** Dev servers, build daemons and emulators that an agent started used to keep running after its task, after you stopped it, and even after Nexus was closed, often at gigabytes each. They are now stopped:
@@ -15,6 +19,7 @@ Nexus no longer fills up memory the longer it is used.
 
 ### Changed
 
+- The other view buttons (Overview, Orbit, Labels, Lights off) show only their icon in windows up to 1600 pixels wide, to make room.
 - Closing Nexus waits a moment (8 seconds at most) while agents and their programs are stopped.
 - Nexus shows a message when it stops programs that a finished task had left running.
 - New setting `NEXUS_LEFTOVER_MINUTES` (default `30`): how long those programs may stay. `off` keeps them until Nexus closes.
