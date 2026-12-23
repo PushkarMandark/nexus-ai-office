@@ -1,14 +1,15 @@
-import { useMemo, useRef } from 'react';
+import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   makeArcadeMarqueeTexture,
   makeArcadeScreenTexture,
-  makeGlowTexture,
+  glowTexture,
   makeRoundRugTexture,
   makeStickyLabelTexture,
   makeTvGameTexture,
+  useOwnTexture,
 } from './textures';
 
 /**
@@ -18,12 +19,12 @@ import {
  * Positions match layout.ts: game-tv = (4.65, 8.18 + 5.75·rows), game-arcade = (7.1, 8.18 + 5.75·rows).
  */
 export function GameLounge({ lightsOff = false, extraRows = 0 }: { lightsOff?: boolean; extraRows?: number }) {
-  const tvTex = useMemo(() => makeTvGameTexture(), []);
-  const arcadeTex = useMemo(() => makeArcadeScreenTexture(), []);
-  const marqueeTex = useMemo(() => makeArcadeMarqueeTexture(), []);
-  const signTex = useMemo(() => makeStickyLabelTexture('GAME LOUNGE', '#0b1220', '#7dd3fc'), []);
-  const glowTex = useMemo(() => makeGlowTexture(), []);
-  const rugTex = useMemo(() => makeRoundRugTexture('#38bdf8', '#f0e6d6'), []);
+  const tvTex = useOwnTexture(() => makeTvGameTexture(), []);
+  const arcadeTex = useOwnTexture(() => makeArcadeScreenTexture(), []);
+  const marqueeTex = useOwnTexture(() => makeArcadeMarqueeTexture(), []);
+  const signTex = useOwnTexture(() => makeStickyLabelTexture('GAME LOUNGE', '#0b1220', '#7dd3fc'), []);
+  const glowTex = glowTexture();
+  const rugTex = useOwnTexture(() => makeRoundRugTexture('#38bdf8', '#f0e6d6'), []);
   const tvGlowRef = useRef<THREE.MeshBasicMaterial>(null);
   const arcadeGlowRef = useRef<THREE.MeshBasicMaterial>(null);
   const tvLightRef = useRef<THREE.PointLight>(null);

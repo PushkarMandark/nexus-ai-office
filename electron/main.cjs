@@ -380,13 +380,15 @@ if (!gotLock) {
     app.quit();
   });
 
-  app.on('before-quit', () => {
+  // Quitting waits for the agents and whatever they started: left alone they keep running, and keep their memory.
+  app.on('before-quit', (event) => {
     closing = true;
     const s = server;
     server = null;
-    if (s) {
-      // Fire-and-forget cleanup; child agents are killed by shutdownAllRuns().
-      s.close().catch(() => {});
-    }
+    if (!s) return;
+    event.preventDefault();
+    mainWindow?.hide();
+    const limit = new Promise((resolve) => setTimeout(resolve, 8000));
+    Promise.race([s.close(), limit]).catch(() => {}).finally(() => app.quit());
   });
 }

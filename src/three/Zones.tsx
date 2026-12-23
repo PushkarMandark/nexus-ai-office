@@ -10,7 +10,7 @@ import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { Books, Plant } from './Decor';
 import { OFFICE } from './layout';
-import { makeKitchenTileTexture, makePosterTexture, makeRoundRugTexture, makeStickyLabelTexture } from './textures';
+import { makeKitchenTileTexture, makePosterTexture, makeRoundRugTexture, makeStickyLabelTexture, useOwnTexture } from './textures';
 
 const OAK = '#d6ad77';
 const DARK_OAK = '#a87646';
@@ -47,7 +47,7 @@ function Glow({ at, r, color = '#ffe2b0', power = 2.2, off = false }: { at: V3; 
   );
 }
 function RoundRug({ at, size, a, b }: { at: V3; size: [number, number]; a: string; b: string }) {
-  const map = useMemo(() => makeRoundRugTexture(a, b), [a, b]);
+  const map = useOwnTexture(() => makeRoundRugTexture(a, b), [a, b]);
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={at} scale={[size[0], size[1], 1]} receiveShadow>
       <circleGeometry args={[1, 56]} />
@@ -196,7 +196,7 @@ function Trophy({ at, s = 1 }: { at: V3; s?: number }) {
 }
 
 function Poster({ at, turn = 0, size, art }: { at: V3; turn?: number; size: [number, number]; art: number }) {
-  const map = useMemo(() => makePosterTexture(art), [art]);
+  const map = useOwnTexture(() => makePosterTexture(art), [art]);
   return (
     <group position={at} rotation={[0, turn, 0]}>
       <Box at={[0, 0, 0]} size={[size[0] + 0.12, size[1] + 0.12, 0.06]} color={OAK} />
@@ -365,14 +365,14 @@ export function OfficeZones({ off = false }: { off?: boolean }) {
  * snacks at the counter in the "snack" idle activity (world spot x -8.2, z 8.2 + row shift).
  */
 function Kitchen({ off = false }: { off?: boolean }) {
-  const tileTex = useMemo(() => {
+  const tileTex = useOwnTexture(() => {
     const t = makeKitchenTileTexture();
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(3.6, 1.35);
     t.needsUpdate = true;
     return t;
   }, []);
-  const signTex = useMemo(() => makeStickyLabelTexture('KITCHEN', '#fffbeb', '#b45309'), []);
+  const signTex = useOwnTexture(() => makeStickyLabelTexture('KITCHEN', '#fffbeb', '#b45309'), []);
   const counterX0 = -2.05;
   const counterX1 = 3.42;
   const counterW = counterX1 - counterX0;

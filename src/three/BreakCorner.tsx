@@ -13,9 +13,10 @@ import {
 } from './layout';
 import {
   makeRugTexture,
-  makeSoftShadowTexture,
+  softShadowTexture,
   makeStickyLabelTexture,
   makeVendingTexture,
+  useOwnTexture,
 } from './textures';
 
 export type BreakState = {
@@ -35,7 +36,7 @@ export type BreakState = {
    ========================================================================== */
 
 function ShadowBlob({ w, d, opacity = 0.4 }: { w: number; d: number; opacity?: number }) {
-  const tex = useMemo(() => makeSoftShadowTexture(), []);
+  const tex = softShadowTexture();
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.019, 0.05]}>
       <planeGeometry args={[w, d]} />
@@ -45,7 +46,7 @@ function ShadowBlob({ w, d, opacity = 0.4 }: { w: number; d: number; opacity?: n
 }
 
 function WaterCooler({ position }: { position: [number, number, number] }) {
-  const label = useMemo(() => makeStickyLabelTexture('WATER', '#e0f2fe', '#0369a1'), []);
+  const label = useOwnTexture(() => makeStickyLabelTexture('WATER', '#e0f2fe', '#0369a1'), []);
   const bubbleRef = useRef<THREE.Mesh>(null);
   useFrame((state) => {
     const b = bubbleRef.current;
@@ -133,8 +134,8 @@ function WaterCooler({ position }: { position: [number, number, number] }) {
 }
 
 function VendingMachine({ position }: { position: [number, number, number] }) {
-  const sign = useMemo(() => makeVendingTexture(), []);
-  const shadow = useMemo(() => makeSoftShadowTexture(), []);
+  const sign = useOwnTexture(() => makeVendingTexture(), []);
+  const shadow = softShadowTexture();
   const rows = [
     ['#f97316', '#fbbf24', '#38bdf8', '#f472b6'],
     ['#34d399', '#f87171', '#facc15', '#a78bfa'],
@@ -362,7 +363,7 @@ function LunchTable({ position }: { position: [number, number, number] }) {
 }
 
 function NapBeanbag({ position, rotation }: { position: [number, number, number]; rotation: number }) {
-  const shadowTex = useMemo(() => makeSoftShadowTexture(), []);
+  const shadowTex = softShadowTexture();
   return (
     <group position={position} rotation={[0, rotation, 0]}>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.019, 0.02]}>
@@ -400,7 +401,7 @@ function NapBeanbag({ position, rotation }: { position: [number, number, number]
 
 /** The front-left break corner: rug, water cooler, vending machine, lunch table and nap beanbag. */
 export function BreakCorner() {
-  const rugTex = useMemo(() => makeRugTexture(), []);
+  const rugTex = useOwnTexture(() => makeRugTexture(), []);
   const f = BREAK_FURNITURE;
   return (
     <group>
@@ -443,7 +444,7 @@ function BreakWalker({ item, showOverlays, portal, onFinish, onSelect }: BreakWa
   const { agent, spot } = item;
   const a = agent.appearance;
   const phaseOf = useMemo(() => (agent.row * 7 + agent.col * 3) % 6, [agent.row, agent.col]);
-  const shadowTex = useMemo(() => makeSoftShadowTexture(), []);
+  const shadowTex = softShadowTexture();
 
   const rootRef = useRef<THREE.Group>(null);
   const poseRef = useRef<THREE.Group>(null);

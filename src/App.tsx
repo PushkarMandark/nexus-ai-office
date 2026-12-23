@@ -385,7 +385,7 @@ export default function App() {
             const r = prev[agentId];
             if (!r || r.runId !== runId) return prev;
             if (r.thought && r.thought.ts === thought.ts && r.thought.text === thought.text) return prev;
-            return { ...prev, [agentId]: { ...r, thought, steps: [...r.steps, thought] } };
+            return { ...prev, [agentId]: { ...r, thought, steps: [...r.steps.slice(-159), thought] } }; // the server keeps 160 as well
           });
           setProject((prev) => {
             if (!prev || prev.id !== pid) return prev;
@@ -490,6 +490,11 @@ export default function App() {
             notify(`${from.firstName} ${ev.kind === 'reply' ? '↩' : '↪'} ${to.firstName} · ${ev.task}`, 'info');
           }
           bumpProject(pid, ev.projectUpdatedAt);
+          return;
+        }
+        if (ev.type === 'leftovers:stopped') {
+          const who = teamMapRef.current[ev.agentId]?.firstName || 'An agent';
+          notify(`Freed memory: stopped ${ev.count} background program${ev.count === 1 ? '' : 's'} ${who} had left running.`, 'info');
           return;
         }
         if (ev.type === 'relay:failed') {

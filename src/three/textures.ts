@@ -1,3 +1,4 @@
+import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 
 function mulberry32(seed: number) {
@@ -30,6 +31,23 @@ function finishTexture(canvas: HTMLCanvasElement, opts: { srgb?: boolean; repeat
   tex.anisotropy = opts.aniso ?? 8;
   tex.needsUpdate = true;
   return tex;
+}
+
+/**
+ * A canvas texture that a component makes for itself. React Three Fiber frees materials and geometries but not
+ * textures passed as a prop, so without this each unmounted desk or walker left its pictures on the graphics card.
+ */
+export function useOwnTexture<T extends THREE.Texture | null>(make: () => T, deps: unknown[] = []): T {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const texture = useMemo(make, deps);
+  useEffect(() => () => texture?.dispose(), [texture]);
+  return texture;
+}
+
+/** For pictures that look the same everywhere: drawn once and shared, so never change or dispose the result. */
+function shared(make: () => THREE.CanvasTexture) {
+  let texture: THREE.CanvasTexture | null = null;
+  return () => (texture ??= make());
 }
 
 function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -809,7 +827,7 @@ export function makeStickyLabelTexture(text: string, bg: string, fg: string): TH
 }
 
 /** Soft radial blob used as cheap contact shadow / ambient occlusion under furniture. */
-export function makeSoftShadowTexture(): THREE.CanvasTexture {
+export const softShadowTexture = shared(() => {
   const { canvas, ctx } = canvas2d(256, 256);
   const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 126);
   g.addColorStop(0, 'rgba(22, 16, 11, 0.72)');
@@ -819,9 +837,9 @@ export function makeSoftShadowTexture(): THREE.CanvasTexture {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 256);
   return finishTexture(canvas, { srgb: false, aniso: 2 });
-}
+});
 
-export function makeKeyboardTexture(): THREE.CanvasTexture {
+export const keyboardTexture = shared(() => {
   const W = 256;
   const H = 84;
   const { canvas, ctx } = canvas2d(W, H);
@@ -854,7 +872,7 @@ export function makeKeyboardTexture(): THREE.CanvasTexture {
   rr(ctx, W - 20, H - 11, 12, 3, 1.5);
   ctx.fill();
   return finishTexture(canvas, { aniso: 4 });
-}
+});
 
 export function makeMiniTerminalTexture(accent = '#f43f5e'): THREE.CanvasTexture {
   const W = 200;
@@ -1011,7 +1029,7 @@ export function makePosterTexture(art: number): THREE.CanvasTexture {
    ========================================================================== */
 
 /** Additive white radial glow used for monitor halos at night. */
-export function makeGlowTexture(): THREE.CanvasTexture {
+export const glowTexture = shared(() => {
   const { canvas, ctx } = canvas2d(128, 128);
   const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 63);
   g.addColorStop(0, 'rgba(255,255,255,0.95)');
@@ -1021,7 +1039,7 @@ export function makeGlowTexture(): THREE.CanvasTexture {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
   return finishTexture(canvas, { srgb: false, aniso: 2 });
-}
+});
 
 /** Night city view for the office windows when the lights are off. */
 export function makeNightWindowTexture(): THREE.CanvasTexture {

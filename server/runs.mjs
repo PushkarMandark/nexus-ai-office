@@ -5,6 +5,7 @@ import { GATE_VERSION, gateProtocolText, parseApprovalBlock } from '../shared/ga
 import { attachApproval, detectRawPrompt, takeSecret } from './approvals.mjs';
 import { getModelById } from './catalog-service.mjs';
 import { findCli, killProcessTree, providerStatus, spawnAgentCli } from './cli.mjs';
+import { runEnded, runTags } from './leftovers.mjs';
 import { performanceView, pipDirective, recordFinishedRun } from './performance.mjs';
 import {
   HttpError,
@@ -1025,6 +1026,7 @@ function launchRun(run, project, agent, prompt) {
         FORCE_COLOR: '0',
         NEXUS_PROJECT_ID: project.id,
         NEXUS_AGENT_ID: run.agentId,
+        ...runTags(run.runId),
         ...(approvalSecret ? { NEXUS_APPROVAL_SECRET: approvalSecret } : {}),
       },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -1151,6 +1153,7 @@ function finalizeRun(run, projectArg, agent, { code, signal }) {
   const key = keyFor(run.projectId, run.agentId);
   const current = activeRuns.get(key);
   if (current && current.runId === run.runId) activeRuns.delete(key);
+  runEnded(run, { now: run.stopRequested && !run.completedNormally });
 
   let project;
   try {

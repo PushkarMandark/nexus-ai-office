@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import { Books, Plant } from './Decor';
 import { OFFICE, officeMetrics } from './layout';
@@ -10,9 +9,10 @@ import {
   makeNightWindowTexture,
   makeRugTexture,
   makeSlatTexture,
-  makeSoftShadowTexture,
+  softShadowTexture,
   makeWindowTexture,
   makeWoodFloorTexture,
+  useOwnTexture,
 } from './textures';
 
 function WindowUnit({ x, texture, night = false, nightTexture }: { x: number; texture: ReturnType<typeof makeWindowTexture>; night?: boolean; nightTexture?: ReturnType<typeof makeNightWindowTexture> }) {
@@ -203,13 +203,13 @@ function FloorLamp({ on = true }: { on?: boolean }) {
 }
 
 function CoffeeBar({ dim = false }: { dim?: boolean }) {
-  const slatClone = useMemo(() => {
+  const slatClone = useOwnTexture(() => {
     const t = makeSlatTexture();
     t.repeat.set(0.86, 1);
     t.needsUpdate = true;
     return t;
   }, []);
-  const sign = useMemo(() => makeCoffeeNeonTexture(), []);
+  const sign = useOwnTexture(() => makeCoffeeNeonTexture(), []);
   return (
     <group position={[-13.68, 0, 7.32]}>
       {/* Riser panel behind the bar */}
@@ -349,14 +349,14 @@ function SideTable() {
 
 export function OfficeRoom({ extraRows = 0, lightsOff = false }: { extraRows?: number; lightsOff?: boolean }) {
   const metrics = officeMetrics(10 + extraRows * 5);
-  const nightWindowTex = useMemo(() => makeNightWindowTexture(), []);
-  const woodTex = useMemo(() => {
+  const nightWindowTex = useOwnTexture(() => makeNightWindowTexture(), []);
+  const woodTex = useOwnTexture(() => {
     const t = makeWoodFloorTexture();
     t.repeat.set(2.6, 3.7 + extraRows * 1.12);
     t.needsUpdate = true;
     return t;
   }, [extraRows]);
-  const bayWoodTex = useMemo(() => {
+  const bayWoodTex = useOwnTexture(() => {
     if (!metrics.bay) return null;
     const t = makeWoodFloorTexture();
     t.repeat.set(2.6 * (metrics.bayW / OFFICE.floorW), 3.7 * (metrics.bayDepth / OFFICE.floorD));
@@ -364,11 +364,11 @@ export function OfficeRoom({ extraRows = 0, lightsOff = false }: { extraRows?: n
     return t;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metrics.bay, metrics.bayW, metrics.bayDepth]);
-  const rugTex = useMemo(() => makeRugTexture(), []);
-  const slatTex = useMemo(() => makeSlatTexture(), []);
-  const windowTex = useMemo(() => makeWindowTexture(), []);
-  const signTex = useMemo(() => makeNeonTexture(), []);
-  const groundTex = useMemo(() => makeSoftShadowTexture(), []);
+  const rugTex = useOwnTexture(() => makeRugTexture(), []);
+  const slatTex = useOwnTexture(() => makeSlatTexture(), []);
+  const windowTex = useOwnTexture(() => makeWindowTexture(), []);
+  const signTex = useOwnTexture(() => makeNeonTexture(), []);
+  const groundTex = softShadowTexture();
 
   return (
     <StaticBatch revision={`${extraRows}:${lightsOff ? 'n' : 'd'}`}>

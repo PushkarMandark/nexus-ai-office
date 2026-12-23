@@ -10,6 +10,15 @@ try {
   const server = await startNexusServer({ dev, port, mode: 'web' });
   console.log(`\n  Nexus AI Office · ${dev ? 'dev' : 'production'} server`);
   console.log(`  → ${server.url}\n`);
+  // Ctrl+C must also stop the agents and whatever they started.
+  let closing = false;
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(name, () => {
+      if (closing) return;
+      closing = true;
+      server.close().catch(() => {}).finally(() => process.exit(0));
+    });
+  }
 } catch (err) {
   console.error('Failed to start Nexus server:', err);
   process.exit(1);

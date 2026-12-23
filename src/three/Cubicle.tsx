@@ -8,12 +8,13 @@ import { Books, DeskPlant } from './Decor';
 import { ApprovalCloud, DeskLabel, ThoughtCloud } from './Overlays';
 import { StaticBatch } from './StaticBatch';
 import {
-  makeGlowTexture,
-  makeKeyboardTexture,
+  glowTexture,
+  keyboardTexture,
   makeMiniTerminalTexture,
   makePinboardTexture,
   makeScreenTexture,
-  makeSoftShadowTexture,
+  softShadowTexture,
+  useOwnTexture,
 } from './textures';
 
 const WOOD_TOP = '#d6ad77';
@@ -94,7 +95,7 @@ function Notebook({ accent }: { accent: string }) {
 function RoleProps({ agent }: { agent: AgentDef }) {
   const a = agent.appearance;
   const accent = a.accent;
-  const miniTerminalTex = useMemo(() => makeMiniTerminalTexture('#f43f5e'), []);
+  const miniTerminalTex = useOwnTexture(() => makeMiniTerminalTexture('#f43f5e'), []);
 
   switch (agent.id) {
     case 'backend':
@@ -389,11 +390,11 @@ function CubicleComponent({
 }: CubicleProps) {
   const pos = deskPosition(agent);
   const a = agent.appearance;
-  const screenTex = useMemo(() => makeScreenTexture(agent.id, a.accent), [agent.id, a.accent]);
-  const boardTex = useMemo(() => makePinboardTexture(a.accent), [a.accent]);
-  const keyboardTex = useMemo(() => makeKeyboardTexture(), []);
-  const contactTex = useMemo(() => makeSoftShadowTexture(), []);
-  const glowTex = useMemo(() => makeGlowTexture(), []);
+  const screenTex = useOwnTexture(() => makeScreenTexture(agent.id, a.accent), [agent.id, a.accent]);
+  const boardTex = useOwnTexture(() => makePinboardTexture(a.accent), [a.accent]);
+  const keyboardTex = keyboardTexture();
+  const contactTex = softShadowTexture();
+  const glowTex = glowTexture();
 
   const approval = agentState.approval?.status === 'pending' ? agentState.approval : null;
   const working = !fired && !away && !approval && (Boolean(run) || agentState.status === 'working');

@@ -555,6 +555,7 @@ All of them are written to be discoverable by **Frame Studio** automatically. Th
 | --- | --- | --- |
 | `NEXUS_MAX_CONCURRENCY` | `5` | Max agents working simultaneously across the office |
 | `NEXUS_IDLE_TIMEOUT_MS` | `1800000` (30 min) | Stops a run whose CLI has printed nothing for this long |
+| `NEXUS_LEFTOVER_MINUTES` | `30` | How long dev servers, build daemons and emulators may stay after the run that started them (macOS/Linux; `off` keeps them until Nexus closes) |
 | `NEXUS_RUN_TIMEOUT_MS` | `14400000` (4 h) | Longest a run may take in total |
 | `NEXUS_GATE_ROUNDS` | `3` | Automatic corrections before a result comes to you with open points |
 | `NEXUS_BROWSER` | Chrome, Edge or Chromium | Browser used to measure screens |

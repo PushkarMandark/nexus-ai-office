@@ -38,6 +38,7 @@ import { saveReference } from './references.mjs';
 import { acceptAsIs, gateActive, holdForCheck, onGateMoved, pumpChecks, setLevel } from './quality.mjs';
 import { buildApprovalContinuation, clearApproval, findApproval, putSecret } from './approvals.mjs';
 import { cleanMarks, issueMessage } from './studio.mjs';
+import { startLeftovers, stopAllLeftovers } from './leftovers.mjs';
 import { checkReviewUrl, reviewTargets } from './review-check.mjs';
 import { forgetPerformance, performanceView, settleMonths, skipReview, submitFeedback } from './performance.mjs';
 import {
@@ -234,6 +235,7 @@ export async function startNexusServer({
   initProjectStore({ appRoot: APP_ROOT, storageDir: effectiveStorage });
   const sse = createSseHub();
   initRunManager({ broadcast: sse.broadcast });
+  startLeftovers({ busy: (id) => getWorkingCount(id) > 0, stopped: emitToProject });
   // A free lane can serve anybody, so every project gets a look: the founder's own tasks first, then goals.
   const startWaitingWork = () => {
     const projects = [];
@@ -774,6 +776,7 @@ export async function startNexusServer({
         clearInterval(sse.heartbeat);
         sse.closeAll();
         shutdownAllRuns();
+        await stopAllLeftovers();
         try {
           await vite.close();
         } catch {
@@ -822,6 +825,7 @@ export async function startNexusServer({
       clearInterval(sse.heartbeat);
       sse.closeAll();
       shutdownAllRuns();
+      await stopAllLeftovers();
       const closed = new Promise((resolve) => httpServer.close(() => resolve()));
       httpServer.closeAllConnections?.();
       await closed;
