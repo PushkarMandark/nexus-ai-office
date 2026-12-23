@@ -1,0 +1,26 @@
+# Release notes
+
+## 23 December 2026: lower memory use
+
+Nexus no longer fills up memory the longer it is used.
+
+### Fixed
+
+- **Programs left behind by agents.** Dev servers, build daemons and emulators that an agent started used to keep running after its task, after you stopped it, and even after Nexus was closed, often at gigabytes each. They are now stopped:
+  - at once when you stop a task or close Nexus;
+  - 30 minutes after a task finishes, so there is time to look at the result. While colleagues still work on the project, only programs that nobody has used for that long are stopped;
+  - at the next start, if Nexus crashed or was killed.
+- **Graphics memory in the 3D office.** Every idle break left a picture behind on the graphics card. Pictures are now shared or freed.
+- **Long tasks.** The window keeps the latest 160 steps of a running task instead of all of them.
+
+### Changed
+
+- Closing Nexus waits a moment (8 seconds at most) while agents and their programs are stopped.
+- Nexus shows a message when it stops programs that a finished task had left running.
+- New setting `NEXUS_LEFTOVER_MINUTES` (default `30`): how long those programs may stay. `off` keeps them until Nexus closes.
+
+### Good to know
+
+- Installed desktop apps that an agent opens, such as Docker Desktop, are left running.
+- On Windows, programs that an agent puts in the background can still stay behind.
+- Programs left by an older version of Nexus are not recognised. Close those once by hand, or restart the computer.

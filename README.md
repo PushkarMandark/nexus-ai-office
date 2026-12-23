@@ -608,6 +608,12 @@ See [docs/TESTING.md](docs/TESTING.md) for the complete test matrix and evidence
 
 ---
 
+## 📝 Release notes
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+---
+
 ## 📄 License
 
 [MIT](LICENSE) © 2026 Nexus AI Office contributors
