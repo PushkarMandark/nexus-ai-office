@@ -7349,3 +7349,22 @@ textarea:focus-visible {
   .work-run { grid-template-columns: 30px 1fr; }
   .work-run__stop { grid-column: 2; justify-self: start; }
 }
+
+/* Kind of project: team and stages (New project, Goal) */
+.ptype { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ptype__card { text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.025); color: inherit; cursor: pointer; }
+.ptype__card:hover { background: rgba(255, 255, 255, 0.05); }
+.ptype__card.is-on { border-color: var(--amber); background: rgba(255, 176, 102, 0.1); }
+.ptype__card strong, .ptype__card em { display: block; }
+.ptype__card strong { font-size: 12.5px; color: #f1f6fb; }
+.ptype__card em { margin-top: 3px; font-size: 10.5px; font-style: normal; line-height: 1.4; color: #93a8bc; }
+.ptype__plan { display: grid; gap: 10px; margin-top: 10px; padding: 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.03); }
+.ptype__team, .ptype__stages, .goal-stages { list-style: none; margin: 0; padding: 0; }
+.ptype__team { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; font-size: 11.5px; color: #cfdbe7; }
+.ptype__team strong { color: #f1f6fb; }
+.ptype__team small { display: block; font-size: 10.5px; line-height: 1.35; color: #8499ad; }
+.ptype__stages, .goal-stages { display: flex; flex-wrap: wrap; gap: 6px; }
+.ptype__stages li, .goal-stages li { padding: 4px 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.1); font-size: 11px; color: #a9bacb; }
+.ptype__stages small { color: var(--amber); }
+.goal-stages li.is-done { border-color: transparent; background: rgba(110, 231, 183, 0.14); color: var(--ok); }
+.goal-stages li.is-now { border-color: var(--mint); color: var(--mint); font-weight: 600; }

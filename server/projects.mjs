@@ -6,6 +6,7 @@ import { AGENTS, AGENT_MAP, FRAME_GUIDE, defaultAgentsState } from '../shared/ca
 import { AVATAR_PRESETS, GENDERS, MAX_TEAM, buildCustomAgent } from '../shared/employees.js';
 import { gameTemplate } from '../shared/game-studio.js';
 import { gateProtocolText, resolveGates } from '../shared/gates.js';
+import { hireTemplate, projectType, workflowMarkdown } from '../shared/project-types.js';
 import { getCatalogModels, getModelById } from './catalog-service.mjs';
 
 export class HttpError extends Error {
@@ -15,6 +16,9 @@ export class HttpError extends Error {
     this.extra = extra;
   }
 }
+
+/** The CLI an office runs on until somebody chooses another one. */
+const DEFAULT_OFFICE_CLI = 'claude';
 
 const state = {
   appRoot: null,
@@ -187,8 +191,10 @@ function normalizeProject(raw, folder) {
     customAgents,
     firedBaseAgents,
     firedCustomAgents,
-    // The one CLI the whole office runs on; null until somebody chooses it.
-    cli: typeof raw.cli === 'string' && raw.cli ? raw.cli : null,
+    // The one CLI the whole office runs on.
+    cli: typeof raw.cli === 'string' && raw.cli ? raw.cli : DEFAULT_OFFICE_CLI,
+    // The kind of project (shared/project-types.js): its team and its stages. null: the core ten, no fixed stages.
+    type: projectType(raw.type) ? raw.type : null,
     agents: {},
   };
   const defaults = defaultAgentsState();
@@ -473,7 +479,20 @@ Open Nexus, click a desk and give that specialist a clear task. They save their 
 `;
 }
 
-export function createProject({ name, description = '', folder }) {
+/** The stages of this kind of project, with the people who own them now, for the founder to read. */
+export function writeWorkflow(project) {
+  const kind = projectType(project.type);
+  if (!kind) return;
+  try {
+    fs.writeFileSync(path.join(project.folder, '.nexus', 'workflow.md'), workflowMarkdown(kind, teamOf(project)), 'utf8');
+  } catch {
+    /* the stages still reach the team through the goal */
+  }
+}
+
+export function createProject({ name, description = '', folder, type = null }) {
+  const kind = type ? projectType(String(type)) : null;
+  if (type && !kind) throw new HttpError(400, 'That kind of project is not known.');
   const cleanName = String(name ?? '').trim();
   if (cleanName.length < 2) throw new HttpError(400, 'Project name needs at least 2 characters.');
   if (cleanName.length > 80) throw new HttpError(400, 'Project name must be 80 characters or fewer.');
@@ -484,10 +503,12 @@ export function createProject({ name, description = '', folder }) {
   if (fs.existsSync(projectFile(resolved))) {
     throw new HttpError(409, 'A Nexus project already exists in that folder. Pick another folder or open it from the registry.');
   }
+  let hadFiles = false;
   try {
     if (fs.existsSync(resolved) && !fs.statSync(resolved).isDirectory()) {
       throw new HttpError(400, 'That path points to a file. Choose a folder instead.');
     }
+    hadFiles = fs.existsSync(resolved) && fs.readdirSync(resolved).length > 0;
     fs.mkdirSync(resolved, { recursive: true });
     fs.mkdirSync(path.join(resolved, '.nexus', 'chats'), { recursive: true });
   } catch (err) {
@@ -505,14 +526,19 @@ export function createProject({ name, description = '', folder }) {
     createdAt: now,
     updatedAt: now,
     customAgents: [],
-    firedBaseAgents: [],
+    // A kind of project seats only the built-in specialists it needs; the others never sat here.
+    firedBaseAgents: kind ? AGENTS.filter((a) => !kind.core.includes(a.id)).map((a) => a.id) : [],
     firedCustomAgents: [],
-    cli: null,
+    cli: DEFAULT_OFFICE_CLI,
+    type: kind ? kind.id : null,
     agents: defaultAgentsState(),
   };
+  for (const id of project.firedBaseAgents) delete project.agents[id];
+  for (const agentState of Object.values(project.agents)) alignToOfficeCli(agentState, project.cli);
 
   const readme = path.join(resolved, 'README.md');
-  if (!fs.existsSync(readme)) {
+  // A folder that already holds a project keeps its own README.
+  if (!hadFiles && !fs.existsSync(readme)) {
     try {
       fs.writeFileSync(readme, buildReadme(project), 'utf8');
     } catch {
@@ -525,6 +551,25 @@ export function createProject({ name, description = '', folder }) {
   state.registry.projects.push({ id: project.id, folder: resolved });
   saveRegistry();
   ensurePlaybooks(project);
+  if (kind) {
+    kind.hires.forEach((hire, i) => {
+      const t = hireTemplate(hire);
+      addEmployee(project, {
+        name: t.person,
+        role: t.role,
+        age: 31 + ((i * 5) % 17),
+        avatarId: t.suggestedAvatar,
+        dressColor: t.suggestedDress,
+        summary: t.summary,
+        experience: t.experience,
+        jdTemplateId: t.id,
+        skillsText: t.skills.join('\n'),
+        tasksText: t.responsibilities.join('\n'),
+        githubText: t.github.map((g) => `${g.repo} — ${g.why}`).join('\n'),
+      });
+    });
+    writeWorkflow(project);
+  }
   return project;
 }
 
@@ -631,6 +676,7 @@ export function addEmployee(project, input) {
       avatarId,
       dressColor,
       summary: input?.summary || '',
+      experience: input?.experience || '',
       jdTemplateId: input?.jdTemplateId || null,
       skillsText: input?.skillsText || input?.skills || '',
       tasksText: input?.tasksText || input?.tasks || '',
@@ -671,6 +717,7 @@ export function addEmployee(project, input) {
   alignToOfficeCli(project.agents[agent.id], project.cli);
   touchProject(project);
   ensurePlaybooks(project);
+  writeWorkflow(project);
   saveProject(project);
   return { agent, state: project.agents[agent.id] };
 }
@@ -737,6 +784,7 @@ export function fireEmployee(project, agentId) {
 
   touchProject(project);
   ensurePlaybooks(project);
+  writeWorkflow(project);
   saveProject(project);
   return { agent, state, wasBase, firedAt };
 }

@@ -100,7 +100,7 @@ export const api = {
       { method: 'DELETE' }
     ),
   listProjects: () => request<{ projects: ProjectSummary[] }>('/api/projects'),
-  createProject: (body: { name: string; description: string; folder: string }) =>
+  createProject: (body: { name: string; description: string; folder: string; type?: string }) =>
     request<{ project: ProjectSummary }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) => request<ProjectDetailResponse>(`/api/projects/${encodeURIComponent(id)}`),
   patchAgent: (projectId: string, agentId: string, body: { modelId?: string; effort?: string }) =>

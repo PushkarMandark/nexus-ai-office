@@ -615,7 +615,7 @@ export default function App() {
 
   /* --------------------------- projects --------------------------- */
   const handleCreateProject = useCallback(
-    async (body: { name: string; description: string; folder: string }) => {
+    async (body: { name: string; description: string; folder: string; type?: string }) => {
       const res = await api.createProject(body);
       const summary = res.project;
       setProjects((prev) => [summary, ...prev.filter((p) => p.id !== summary.id)]);
@@ -1351,6 +1351,7 @@ export default function App() {
         <GoalModal
           key={activeProject.id}
           goal={goal}
+          projectType={activeProject.type || null}
           agents={team}
           agentMap={teamMap}
           runs={runs}

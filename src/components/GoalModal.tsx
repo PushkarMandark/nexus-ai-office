@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Circle, Clock, LoaderCircle, Pause, Play, Square, Target, X } from 'lucide-react';
+import { membersFor, projectType as findProjectType } from '../../shared/project-types.js';
 import { formatClock } from '../api';
 import type { ActiveRun, AgentDef, Goal } from '../types';
 import { AgentAvatar } from './AgentAvatar';
@@ -9,6 +10,8 @@ const TASK_STATUS = { queued: 'Next', running: 'Working', done: 'Done', failed: 
 
 type GoalModalProps = {
   goal: Goal | null;
+  /** The kind of project, which brings its own lead and stages. */
+  projectType: string | null;
   agents: AgentDef[];
   agentMap: Record<string, AgentDef>;
   /** Live runs, so the goal view never claims somebody is planning while they are not. */
@@ -19,11 +22,13 @@ type GoalModalProps = {
   onControl: (action: 'pause' | 'resume' | 'stop' | 'note', note?: string) => Promise<void>;
 };
 
-export function GoalModal({ goal, agents, agentMap, runs, maxConcurrency, onClose, onStart, onControl }: GoalModalProps) {
+export function GoalModal({ goal, projectType, agents, agentMap, runs, maxConcurrency, onClose, onStart, onControl }: GoalModalProps) {
   const open = goal && (goal.status === 'active' || goal.status === 'paused') ? goal : null;
   const [writeNew, setWriteNew] = useState(!goal);
   const [text, setText] = useState('');
-  const [leadId, setLeadId] = useState(agents.some((a) => a.id === 'pm') ? 'pm' : agents[0]?.id || '');
+  const kind = findProjectType(projectType);
+  const stageNow = kind ? Math.max(0, kind.stages.findIndex((s) => s.id === goal?.stage)) : 0;
+  const [leadId, setLeadId] = useState((kind && membersFor([kind.lead], agents)[0]?.id) || (agents.some((a) => a.id === 'pm') ? 'pm' : agents[0]?.id || ''));
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -116,7 +121,7 @@ export function GoalModal({ goal, agents, agentMap, runs, maxConcurrency, onClos
               <Target size={12} /> Team goal{goal && !showForm ? ` · ${STATUS[goal.status]}` : ''}
             </div>
             <h2 id="goal-title">{showForm ? 'Give the team a goal' : goal!.criteria.length ? `${met} of ${goal!.criteria.length} criteria met` : 'Getting started'}</h2>
-            {showForm && <p>Everybody works on it together, round after round, until a teammate has checked that it is reached.</p>}
+            {showForm && <p>{kind ? `The team takes it through ${kind.stages.length} stages, from ${kind.stages[0].name} to ${kind.stages[kind.stages.length - 1].name}, until a teammate has checked that it is reached.` : 'Everybody works on it together, round after round, until a teammate has checked that it is reached.'}</p>}
           </div>
           <button type="button" className="icon-btn modal__close" onClick={onClose} disabled={busy} aria-label="Close"><X size={18} /></button>
         </div>
@@ -154,6 +159,15 @@ export function GoalModal({ goal, agents, agentMap, runs, maxConcurrency, onClos
                 </p>
               )}
               {goal.status === 'paused' && <p className="goal-now is-paused"><Pause size={14} /> {goal.pausedReason}</p>}
+              {kind && goal.stage && (
+                <ol className="goal-stages" aria-label="Stages">
+                  {kind.stages.map((s, i) => (
+                    <li key={s.id} className={goal.status === 'reached' || i < stageNow ? 'is-done' : i === stageNow ? 'is-now' : ''} title={`${s.work}\nProof: ${s.proof}`}>
+                      {s.name}
+                    </li>
+                  ))}
+                </ol>
+              )}
               {goal.criteria.length > 0 && (
                 <ul className="goal-criteria">
                   {goal.criteria.map((c) => (

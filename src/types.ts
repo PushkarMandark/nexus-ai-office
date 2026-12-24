@@ -146,6 +146,8 @@ export interface Project {
   cli?: string | null;
   /** How results are checked before the founder sees them; `full` when not set. */
   quality?: QualityLevel;
+  /** The kind of project (shared/project-types.js); null: the core ten and no fixed stages. */
+  type?: string | null;
   agents: Record<string, AgentRuntime>;
   customAgents?: AgentDef[];
   firedBaseAgents?: string[];
@@ -207,6 +209,8 @@ export interface Goal {
   text: string;
   leadId: string;
   checkerId: string | null;
+  /** Where the team stands in the stages of this kind of project. */
+  stage?: string | null;
   status: 'active' | 'paused' | 'reached' | 'stopped';
   phase: 'lead' | 'work' | 'verify' | 'measure';
   pausedReason: string | null;
@@ -269,6 +273,7 @@ export interface AgentDef {
   gender?: string;
   avatarId?: string;
   summary?: string;
+  experience?: string;
   jdTemplateId?: string | null;
   tasks?: string[];
   githubText?: string;

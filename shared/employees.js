@@ -410,6 +410,7 @@ export function buildCustomAgent(input, existingIds = []) {
     .map((g) => (g.repo ? `${g.repo}${g.why && !/^Requested by founder/.test(g.why) ? ` (${g.why})` : ''}` : g.why))
     .join('; ');
   const summary = String(input.summary || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+  const experience = String(input.experience || '').trim().replace(/\s+/g, ' ').slice(0, 160);
   const jdTemplateId = input.jdTemplateId ? String(input.jdTemplateId).slice(0, 60) : null;
   const tagline = summary ? (summary.length > 96 ? `${summary.slice(0, 95)}…` : summary) : `Brings ${skills.slice(0, 2).join(' & ') || role} to the floor.`;
 
@@ -426,7 +427,7 @@ export function buildCustomAgent(input, existingIds = []) {
 
 Job Description summary: ${summary || `${role} owning the responsibilities, skills and quality bar below.`}
 
-Your primary skills: ${skills.join(', ')}.
+${experience ? `Your experience: ${experience}. Work at that level: decide what is yours to decide, and give your reason in a sentence.\n\n` : ''}Your primary skills: ${skills.join(', ')}.
 
 Tasks you own:
 ${tasks.map((t) => `- ${t}`).join('\n')}
@@ -469,6 +470,7 @@ Work like a top-tier ${role}: inspect the workspace before acting, follow your e
     gender,
     avatarId,
     summary,
+    experience,
     jdTemplateId,
     tasks,
     githubText,

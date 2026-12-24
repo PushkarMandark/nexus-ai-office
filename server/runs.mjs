@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { FRAME_GUIDE, PROVIDERS, SHARED_RULES } from '../shared/catalog.js';
 import { GATE_VERSION, gateProtocolText, parseApprovalBlock } from '../shared/gates.js';
+import { membersFor, projectType } from '../shared/project-types.js';
 import { attachApproval, detectRawPrompt, takeSecret } from './approvals.mjs';
 import { getModelById } from './catalog-service.mjs';
 import { findCli, killProcessTree, providerStatus, spawnAgentCli } from './cli.mjs';
@@ -151,6 +152,18 @@ export function getGlobalWorkingCount() {
 /* Prompt building — done once per CLI session to keep tokens lean.   */
 /* ------------------------------------------------------------------ */
 
+/** One paragraph on the stages of this kind of project and which of them are this person's. */
+function workflowNote(project, agent) {
+  const kind = projectType(project.type);
+  if (!kind) return [];
+  const mine = kind.stages.filter((s) => membersFor(s.owners, [agent]).length).map((s) => `${s.name} (proof: ${s.proof})`);
+  return [
+    `PROJECT WORKFLOW (${kind.label}; full text in .nexus/workflow.md): ${kind.stages.map((s) => s.name).join(' → ')}.\n${
+      mine.length ? `Your stages: ${mine.join('; ')}.` : 'You own no stage; you help when a stage owner asks.'
+    } Deliver the proof your stage asks for, and do not start the work of a later stage.`,
+  ];
+}
+
 function buildRoleBrief(project, agent) {
   const teamDirectory = teamOf(project).map((a) => `- ${a.id}: ${a.role} (${a.name})${a.custom ? ' [custom employee]' : ''}`).join('\n');
   const pipeline = (agent.pipeline || []).map((step, i) => `${i + 1}. ${step}`).join('\n');
@@ -162,6 +175,7 @@ function buildRoleBrief(project, agent) {
     `Workspace folder: ${project.folder}`,
     SHARED_RULES,
     `TEAM DIRECTORY (valid relay ids):\n${teamDirectory}`,
+    ...workflowNote(project, agent),
     `YOUR ROLE CHARTER:\n${agent.charter}`,
     `YOUR ELITE PIPELINE (quality gates — follow them in order, adapting depth to the task):\n${pipeline}`,
     gateProtocolText(agent),

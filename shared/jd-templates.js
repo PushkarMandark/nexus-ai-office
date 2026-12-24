@@ -2,6 +2,7 @@
 // The first ten mirror the built-in specialists; the extras cover management, architecture, creative and business roles.
 import { AGENTS } from './catalog.js';
 import { GAME_TEMPLATES } from './game-studio.js';
+import { STUDIO_TEMPLATES } from './studio-roles.js';
 
 const AVATAR_BY_AGENT = {
   backend: 'aviator',
@@ -680,11 +681,12 @@ export const JD_TEMPLATES = [
     coreRoleId: agent.id,
   })),
   ...EXTRA_JD_TEMPLATES,
+  ...STUDIO_TEMPLATES,
   ...GAME_TEMPLATES,
 ];
 
 /** Sections of the hiring list, in display order. */
-export const JD_CATEGORIES = ['Core team', 'Management', 'Engineering & architecture', 'Data & AI', 'Creative & media', 'Games & 3D', 'Business & operations'];
+export const JD_CATEGORIES = ['Core team', 'Leadership & studio', 'Management', 'Engineering & architecture', 'Data & AI', 'Creative & media', 'Games & 3D', 'Business & operations'];
 
 export function getJdTemplate(id) {
   return JD_TEMPLATES.find((t) => t.id === id) || null;

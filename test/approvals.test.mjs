@@ -98,6 +98,7 @@ after(async () => {
 async function newOffice(name) {
   const folder = fs.mkdtempSync(path.join(root, `${name}-`));
   const { project } = (await call('/projects', { name, description: 'x', folder })).body;
+  await call(`/projects/${project.id}`, { cli: 'opencode' }, 'PATCH');
   await call(`/projects/${project.id}`, { agent: { id: 'frontend', modelId: 'opencode:ollama-cloud/deepseek-v4.1-flash:1214', effort: 'low' } }, 'PATCH');
   return { pid: project.id, folder };
 }

@@ -15,6 +15,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { membersFor, nextStage, projectType, workflowText } from '../shared/project-types.js';
 import { HttpError, agentOf, teamOf } from './projects.mjs';
 import { measuredFaults } from './quality.mjs';
 import { recordFinishedRun } from './performance.mjs';
@@ -90,6 +91,9 @@ const LEAD_RULES = `You lead the whole office on this goal until it is reached. 
 function leadMessage(project, goal) {
   const team = teamOf(project).map((a) => `- ${a.id}: ${a.name}, ${a.role}${a.id === goal.leadId ? ' (you)' : ''}`).join('\n');
   const parts = [`# Team goal\n${goal.text}`, LEAD_RULES, `# Team (use these ids)\n${team}`];
+  const kind = projectType(project.type);
+  if (kind) parts.push(workflowText(kind, teamOf(project), goal.stage));
+  if (goal.stageNote) parts.push(goal.stageNote);
   if (goal.criteria.length) parts.push(`# Criteria so far\n${goal.criteria.map((c) => `- [${c.met ? 'x' : ' '}] ${c.text}`).join('\n')}`);
   const last = goal.tasks.filter((t) => t.round === goal.round);
   if (last.length) {
@@ -139,6 +143,7 @@ export function parseGoalBlock(text) {
     status: data.status,
     summary: String(data.summary || '').trim().slice(0, 1200),
     question: String(data.question || '').trim().slice(0, 1200),
+    stage: String(data.stage || '').trim().slice(0, 40),
     criteria: list(data.criteria)
       .map((c) => ({ text: String(c.text || '').trim().slice(0, 300), met: c.met === true }))
       .filter((c) => c.text)
@@ -200,7 +205,7 @@ export function pumpGoal(project) {
       if (!agentOf(project, goal.leadId)) goal.leadId = teamOf(project)[0]?.id;
       if (goal.phase === 'verify') {
         const team = teamOf(project).filter((a) => a.id !== goal.leadId);
-        const checker = team.find((a) => a.id === 'qa') || team[0];
+        const checker = membersFor([projectType(project.type)?.checker], team)[0] || team.find((a) => a.id === 'qa') || team[0];
         goal.checkerId = checker?.id || goal.leadId;
         goal.leadRunId = start(goal.checkerId, verifyMessage(goal), 'verify', `Check whether this goal is really reached:\n\n${goal.text}`);
       } else {
@@ -223,6 +228,14 @@ function onLeadReply(project, goal, reply) {
   goal.summary = reply.summary || goal.summary;
   if (reply.criteria.length) goal.criteria = reply.criteria;
   log(goal, goal.summary);
+  const kind = projectType(project.type);
+  if (kind) {
+    // The lead says which stage the round belongs to; the order of the stages is not the lead's to change.
+    const { stage, skipped } = nextStage(kind, goal.stage, reply.stage || goal.stage);
+    goal.stageNote = skipped ? `You named the stage "${reply.stage}", but "${stage.id}" comes first and has no proof yet. The team is in "${stage.id}".` : null;
+    if (stage.id !== goal.stage) log(goal, `Stage: ${stage.name}`);
+    goal.stage = stage.id;
+  }
   if (reply.status === 'blocked') return pause(goal, reply.question || reply.summary || 'The lead needs a decision from you.');
   if (reply.status === 'reached' && goal.criteria.length && goal.criteria.every((c) => c.met)) {
     goal.phase = 'verify';
@@ -360,7 +373,8 @@ export function startGoal(project, { text, leadAgentId }) {
   const goalText = String(text ?? '').trim();
   if (goalText.length < 8) throw new HttpError(400, 'Describe the goal: what should be true when the team is finished?');
   if (goalText.length > 8000) throw new HttpError(400, 'Keep the goal under 8,000 characters.');
-  const lead = agentOf(project, leadAgentId) || agentOf(project, 'pm') || teamOf(project)[0];
+  const kind = projectType(project.type);
+  const lead = agentOf(project, leadAgentId) || (kind && membersFor([kind.lead], teamOf(project))[0]) || agentOf(project, 'pm') || teamOf(project)[0];
   if (!lead) throw new HttpError(409, 'There is nobody on the team.');
   forgetGoal(project.id);
   const goal = {
@@ -368,6 +382,9 @@ export function startGoal(project, { text, leadAgentId }) {
     text: goalText,
     leadId: lead.id,
     checkerId: null,
+    // Where the team stands in the stages of this kind of project; null when it has none.
+    stage: kind ? kind.stages[0].id : null,
+    stageNote: null,
     status: 'active',
     phase: 'lead',
     pausedReason: null,
@@ -388,6 +405,7 @@ export function startGoal(project, { text, leadAgentId }) {
     log: [],
   };
   log(goal, 'Goal given to the team.');
+  if (kind) log(goal, `Stage: ${kind.stages[0].name}`);
   commit(project, goal);
   pumpGoal(project);
   return getGoal(project);

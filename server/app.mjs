@@ -330,6 +330,7 @@ export async function startNexusServer({
       name: body.name,
       description: body.description,
       folder: body.folder,
+      type: body.type || null,
     });
     res.status(201).json({ project: { ...projectSummary(project), workingCount: 0 } });
   });

@@ -94,6 +94,7 @@ test('a goal waiting for the only free desk lane starts planning by itself when 
   fs.mkdirSync(folder, { recursive: true });
   const { project } = (await call('/projects', { name: 'Goal Pump Office', description: 'x', folder })).body;
   const pid = project.id;
+  await call(`/projects/${pid}`, { cli: 'opencode' }, 'PATCH');
   await call(`/projects/${pid}`, { agent: { id: 'qa', modelId: 'opencode:ollama-cloud/deepseek-v4.1-flash:1214', effort: 'low' } }, 'PATCH');
   await call(`/projects/${pid}`, { agent: { id: 'pm', modelId: 'opencode:ollama-cloud/deepseek-v4.1-flash:1214', effort: 'low' } }, 'PATCH');
   await call(`/projects/${pid}`, { agent: { id: 'backend', modelId: 'opencode:ollama-cloud/deepseek-v4.1-flash:1214', effort: 'low' } }, 'PATCH');

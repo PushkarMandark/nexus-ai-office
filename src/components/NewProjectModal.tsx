@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Briefcase, FolderOpen, Info, LoaderCircle, Sparkles, X } from 'lucide-react';
+import { AGENT_MAP } from '../../shared/catalog.js';
+import { PROJECT_TYPES, hireTemplate, projectType } from '../../shared/project-types.js';
 import type { AppConfig } from '../types';
 
 function slugify(name: string): string {
@@ -23,7 +25,7 @@ type NewProjectModalProps = {
   config: AppConfig | null;
   onClose: () => void;
   onBrowse: (start: string) => Promise<string | null>;
-  onCreate: (body: { name: string; description: string; folder: string }) => Promise<void>;
+  onCreate: (body: { name: string; description: string; folder: string; type?: string }) => Promise<void>;
 };
 
 export function NewProjectModal({ open, config, onClose, onBrowse, onCreate }: NewProjectModalProps) {
@@ -31,6 +33,7 @@ export function NewProjectModal({ open, config, onClose, onBrowse, onCreate }: N
   const root = config?.workspaceRoot || '';
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [type, setType] = useState('');
   const [folder, setFolder] = useState(root ? joinPath(root, sep, 'new-project') : '');
   const [folderTouched, setFolderTouched] = useState(false);
   const [browseBusy, setBrowseBusy] = useState(false);
@@ -42,6 +45,7 @@ export function NewProjectModal({ open, config, onClose, onBrowse, onCreate }: N
     if (!open) return;
     setName('');
     setDescription('');
+    setType('');
     setFolder(root ? joinPath(root, sep, 'new-project') : '');
     setFolderTouched(false);
     setBrowseBusy(false);
@@ -106,12 +110,20 @@ export function NewProjectModal({ open, config, onClose, onBrowse, onCreate }: N
     setSubmitting(true);
     setError('');
     try {
-      await onCreate({ name: cleanName, description: description.trim(), folder: cleanFolder });
+      await onCreate({ name: cleanName, description: description.trim(), folder: cleanFolder, ...(type ? { type } : {}) });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create the project.');
       setSubmitting(false);
     }
   };
+
+  const kind = projectType(type);
+  const people = kind
+    ? [
+        ...kind.hires.map((h) => hireTemplate(h)).map((t) => ({ name: t?.person || '', role: t?.role || '', note: t?.experience || '' })),
+        ...kind.core.map((id) => ({ name: AGENT_MAP[id].name, role: AGENT_MAP[id].role, note: 'core team' })),
+      ]
+    : [];
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !submitting) onClose(); }}>
@@ -123,7 +135,7 @@ export function NewProjectModal({ open, config, onClose, onBrowse, onCreate }: N
               <Sparkles size={12} /> New project
             </div>
             <h2 id="new-project-title">Set up a new studio floor</h2>
-            <p>Your brief goes to all ten specialists. They’ll build, test, secure and document everything inside the folder you choose.</p>
+            <p>Your brief goes to everybody on the floor. They’ll build, test, secure and document everything inside the folder you choose.</p>
           </div>
           <button type="button" className="icon-btn modal__close" onClick={onClose} disabled={submitting} aria-label="Close">
             <X size={18} />
@@ -178,6 +190,47 @@ export function NewProjectModal({ open, config, onClose, onBrowse, onCreate }: N
               The folder is created if needed. Nexus stores chats and state in a <code>.nexus</code> folder inside it.
             </span>
           </label>
+
+          <div className="field">
+            <span className="field__label">
+              Kind of project <small>decides who sits on the floor and which stages the team goes through</small>
+            </span>
+            <div className="ptype" role="radiogroup" aria-label="Kind of project">
+              {[null, ...PROJECT_TYPES].map((t) => (
+                <button
+                  type="button"
+                  key={t?.id || 'core'}
+                  role="radio"
+                  aria-checked={(t?.id || '') === type}
+                  className={`ptype__card${(t?.id || '') === type ? ' is-on' : ''}`}
+                  onClick={() => setType(t?.id || '')}
+                  disabled={submitting}
+                >
+                  <strong>{t ? t.label : 'Core team of ten'}</strong>
+                  <em>{t ? t.hint : 'The ten built-in specialists and no fixed stages.'}</em>
+                </button>
+              ))}
+            </div>
+            {kind && (
+              <div className="ptype__plan">
+                <ul className="ptype__team">
+                  {people.map((p) => (
+                    <li key={p.name}>
+                      <strong>{p.name}</strong> · {p.role}
+                      <small>{p.note}</small>
+                    </li>
+                  ))}
+                </ul>
+                <ol className="ptype__stages">
+                  {kind.stages.map((s) => (
+                    <li key={s.id} title={`${s.work}\nProof: ${s.proof}`}>
+                      {s.name} <small>{s.share}%</small>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </div>
 
           <label className="field">
             <span className="field__label">
