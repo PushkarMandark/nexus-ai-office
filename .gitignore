@@ -8,3 +8,6 @@ node_modules/
 *.log
 !docs/testing/*.log
 .DS_Store
+/vendor/
+/electron/update*
+/electron/*.local.json

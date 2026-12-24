@@ -26,7 +26,7 @@ function findBrowser() {
   const mac = (n) => [`/Applications/${n}.app/Contents/MacOS/${n}`, path.join(os.homedir(), `Applications/${n}.app/Contents/MacOS/${n}`)];
   const win = ['Google\\Chrome\\Application\\chrome.exe', 'Microsoft\\Edge\\Application\\msedge.exe'].flatMap((p) => ['C:\\Program Files', 'C:\\Program Files (x86)'].map((d) => path.join(d, p)));
   const linux = ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge'].flatMap((n) => (process.env.PATH || '').split(path.delimiter).map((d) => path.join(d, n)));
-  return [process.env.NEXUS_BROWSER, ...mac('Google Chrome'), ...mac('Microsoft Edge'), ...mac('Chromium'), ...(process.platform === 'win32' ? win : linux)].find((p) => p && fs.existsSync(p));
+  return [process.env.NEXUS_BROWSER, ...mac('Google Chrome'), ...mac('Microsoft Edge'), ...mac('Chromium'), ...(process.platform === 'win32' ? win : linux), process.env.NEXUS_BROWSER_FALLBACK].find((p) => p && fs.existsSync(p));
 }
 
 /** Pages with modules do not run from file://, so a file is served from its project on a local port. */

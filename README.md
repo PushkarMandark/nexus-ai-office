@@ -115,7 +115,7 @@ Every specialist ships with:
 
 - **Node.js 22+** (tested on Node 22.14) and npm
 - Windows 10/11, macOS or Linux (the included installer config targets Windows x64)
-- At least one supported CLI installed and signed in:
+- At least one supported CLI installed and signed in (the Mac app brings them along):
   - **Codex CLI** — `codex` (`codex login status`)
   - **Claude Code** — `claude` (`claude auth status`)
   - **OpenCode CLI** — `opencode` (`opencode auth list` / `opencode models`; Ollama Cloud or OpenCode-hosted models)
@@ -147,6 +147,16 @@ npm run pack       # unpacked app directory for quick testing
 ```
 
 Artifacts are written to `release/` (for example `release/Nexus-AI-Office-1.0.0-portable.exe` and `release/Nexus-AI-Office-1.0.0-x64.exe`).
+
+### Package the Mac app (Apple silicon)
+
+```bash
+npm run dist:mac   # collects the included tools, then builds release/Nexus-AI-Office-<version>-arm64.dmg
+```
+
+- `scripts/fetch-vendor.mjs` downloads Node.js, Codex, OpenCode, FFmpeg and Blender in fixed versions, checks them and puts them in `vendor/` (about 1.7 GB, not in git). They land in the app under `Contents/Resources/vendor`, with their licences.
+- Claude Code may not be passed on, so the app installs it from Anthropic's npm package the first time it opens.
+- The app is not signed with an Apple Developer ID, so macOS asks for confirmation the first time it is opened. With a Developer ID certificate, set `mac.identity` and add notarisation.
 
 ### Optional web preview
 

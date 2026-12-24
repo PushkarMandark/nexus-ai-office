@@ -398,6 +398,8 @@ export interface NexusBridge {
   openFolder: (folder: string) => Promise<{ ok: boolean; error?: string | null }>;
   openExternal: (url: string) => Promise<{ ok: boolean }>;
   getInfo: () => Promise<{ name: string; version: string; platform: string; packaged: boolean; dev: boolean; electron: string }>;
+  signIn: (providerId: string) => Promise<{ ok: boolean; error?: string | null }>;
+  onToolsChanged: (cb: () => void) => () => void;
   openReview: (options: { projectId: string; agentId: string; agentName: string; url: string; context?: string }) => Promise<{ ok: boolean; error?: string }>;
 }
 

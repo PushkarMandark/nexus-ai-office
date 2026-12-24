@@ -203,27 +203,44 @@ export default function App() {
     }
   }, [notify]);
 
+  // After a sign-in in Terminal, coming back to Nexus shows the result at once.
+  const signingIn = useRef(false);
+  const signIn = useCallback(
+    async (providerId: string) => {
+      const res = await window.nexus?.signIn(providerId);
+      if (res?.ok) {
+        signingIn.current = true;
+        notify('Sign in in the Terminal window, then come back to Nexus.', 'info');
+      } else notify(res?.error || 'The sign-in could not be opened.', 'error');
+    },
+    [notify],
+  );
+
   // Keep the live CLI/model catalog fresh automatically (poll + focus) without blocking the UI.
   useEffect(() => {
     let alive = true;
-    const refresh = async () => {
-      if (document.visibilityState === 'hidden') return;
+    const refresh = async (changed = false) => {
+      if (!changed && document.visibilityState === 'hidden') return;
       try {
-        const res = await api.catalog(false);
+        const res = await api.catalog(changed || signingIn.current);
         if (!alive) return;
         setProviders(res.providers);
         setModels(res.models);
         setCatalogUpdatedAt(res.updatedAt);
+        signingIn.current = false;
       } catch {
         /* keep the last known catalog */
       }
     };
-    const timer = window.setInterval(refresh, 120000);
-    window.addEventListener('focus', refresh);
+    const timer = window.setInterval(() => void refresh(), 120000);
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    const offTools = window.nexus?.onToolsChanged?.(() => void refresh(true));
     return () => {
       alive = false;
       window.clearInterval(timer);
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('focus', onFocus);
+      offTools?.();
     };
   }, []);
 
@@ -1086,6 +1103,7 @@ export default function App() {
             config={config}
             providers={providers}
             providersLoading={providersLoading}
+            onSignIn={window.nexus?.platform === 'darwin' ? signIn : undefined}
             onSelect={selectProject}
             onNew={() => setShowNewProject(true)}
             onRequestDelete={(p) => setDeleteTarget(p)}

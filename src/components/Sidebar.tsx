@@ -36,6 +36,8 @@ type SidebarProps = {
   config: AppConfig | null;
   providers: ProviderStatus[];
   providersLoading: boolean;
+  /** Opens the tool's own sign-in. Only in the Mac app, where a terminal may not know the included tools. */
+  onSignIn?: (providerId: string) => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onRequestDelete: (project: ProjectSummary) => void;
@@ -55,6 +57,7 @@ export function Sidebar({
   config,
   providers,
   providersLoading,
+  onSignIn,
   onSelect,
   onNew,
   onRequestDelete,
@@ -233,7 +236,13 @@ export function Sidebar({
                     {version ? ` · v${version}` : ''}
                   </small>
                 </div>
-                <span className={`cli-badge cli-badge--${state}`}>{p.note}</span>
+                {onSignIn && p.installed && !p.authenticated ? (
+                  <button type="button" className="cli-signin" onClick={() => onSignIn(p.id)} title={`Sign in to ${p.name} in a Terminal window`}>
+                    Sign in
+                  </button>
+                ) : (
+                  <span className={`cli-badge cli-badge--${state}`}>{p.note}</span>
+                )}
               </div>
             );
           })}

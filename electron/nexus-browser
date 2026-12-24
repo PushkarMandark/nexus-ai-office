@@ -1,0 +1,3 @@
+#!/bin/sh
+unset ELECTRON_RUN_AS_NODE
+exec "$(cd "$(dirname "$0")/../../.." && pwd)/MacOS/Nexus AI Office" --nexus-check-browser "$@"

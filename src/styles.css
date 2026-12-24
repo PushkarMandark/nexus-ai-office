@@ -795,6 +795,23 @@ textarea:focus-visible {
   background: #64748b;
 }
 
+.cli-signin {
+  flex-shrink: 0;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  color: #ffd9a8;
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 6px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.cli-signin:hover {
+  background: rgba(251, 191, 36, 0.22);
+}
+
 .cli-badge {
   font-size: 9px;
   font-weight: 600;

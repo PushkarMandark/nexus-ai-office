@@ -17,5 +17,11 @@ contextBridge.exposeInMainWorld('nexus', {
   openFolder: (folder) => ipcRenderer.invoke('shell:openFolder', folder),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   getInfo: () => ipcRenderer.invoke('app:info'),
+  signIn: (providerId) => ipcRenderer.invoke('tools:signIn', providerId),
+  onToolsChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('tools:changed', listener);
+    return () => ipcRenderer.removeListener('tools:changed', listener);
+  },
   openReview: (options) => ipcRenderer.invoke('review:open', options),
 });

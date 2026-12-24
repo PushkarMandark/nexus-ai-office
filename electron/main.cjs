@@ -1,6 +1,11 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, screen, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { installMissing, prepareTools, signIn } = require('./tools.cjs');
+
+/** Looking for new versions is an optional part, which a build may leave out. */
+let updater = null;
+if (fs.existsSync(path.join(__dirname, 'updater.cjs'))) updater = require('./updater.cjs');
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const IS_DEV = !app.isPackaged && (process.argv.includes('--dev') || !fs.existsSync(path.join(APP_ROOT, 'dist', 'index.html')));
@@ -184,6 +189,8 @@ function registerIpc() {
     return { ok: true };
   });
 
+  ipcMain.handle('tools:signIn', (_event, id) => signIn(String(id)));
+
   ipcMain.handle('app:info', () => ({
     name: APP_NAME,
     version: app.getVersion(),
@@ -324,7 +331,14 @@ function registerIpc() {
 
 async function boot() {
   windowStateFile = path.join(app.getPath('userData'), 'window-state.json');
-  Menu.setApplicationMenu(null);
+  // On a Mac copy, paste and quit are menu commands: without a menu their keys do nothing.
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]) : null);
+  if (updater && ((await updater.offerMove()) || (await updater.updateAtStart()))) {
+    app.exit(0);
+    return;
+  }
+  await prepareTools();
+  installMissing(() => mainWindow?.webContents.send('tools:changed'));
   registerIpc();
 
   const { startNexusServer } = await import('../server/app.mjs');
@@ -343,8 +357,11 @@ async function boot() {
   createWindow();
 }
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
+const checkBrowser = process.argv.includes('--nexus-check-browser');
+const gotLock = !checkBrowser && app.requestSingleInstanceLock();
+if (checkBrowser) {
+  require('./check-browser.cjs');
+} else if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -368,7 +385,7 @@ if (!gotLock) {
   });
 
   app.on('window-all-closed', async () => {
-    if (closing) return;
+    if (closing || !serverUrl) return; // without a server only the update window was open
     closing = true;
     const s = server;
     server = null;

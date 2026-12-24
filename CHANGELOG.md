@@ -1,5 +1,19 @@
 # Release notes
 
+## 1.1.0, 24 December 2026: a Mac app that brings everything along
+
+### Added
+
+- **Mac app for Apple silicon** (`npm run dist:mac`). Node.js with npm, Codex, OpenCode, FFmpeg and Blender come inside, so there is nothing else to install. Tools that are already on the Mac are used first. Claude Code is installed from Anthropic's own package the first time Nexus opens, because its licence does not allow passing it on.
+- **Sign in** buttons under "CLI connections" on a Mac. They open the tool's own sign-in in a Terminal window.
+
+### Fixed
+
+- Opened from Finder or the Dock, Nexus did not find AI tools that were installed through a terminal.
+- Copy, paste, undo and quit keys on a Mac.
+- A tool installed while Nexus is open is now found without a restart.
+- Checking screens works without Chrome or Edge in the Mac app.
+
 ## 23 December 2026: lower memory use
 
 Nexus no longer fills up memory the longer it is used.

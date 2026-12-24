@@ -46,7 +46,7 @@ export function findCli(cli) {
   } catch {
     found = null;
   }
-  cliPathCache.set(cli, found);
+  if (found) cliPathCache.set(cli, found); // a missing one may be installed while Nexus runs
   return found;
 }
 
@@ -132,7 +132,7 @@ export function detectProviders(force = false) {
       authenticated: false,
       ready: false,
       version: null,
-      note: 'Not installed',
+      note: process.env.NEXUS_INSTALLING === provider.id ? 'Installing…' : 'Not installed',
     };
     if (!exe) {
       list.push(base);
