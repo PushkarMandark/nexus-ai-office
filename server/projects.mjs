@@ -19,6 +19,8 @@ export class HttpError extends Error {
 
 /** The CLI an office runs on until somebody chooses another one. */
 const DEFAULT_OFFICE_CLI = 'claude';
+/** The model everybody starts on per CLI, when the installed CLI offers it. */
+const DEFAULT_MODEL = { claude: 'claude:claude-opus-5-6' };
 
 const state = {
   appRoot: null,
@@ -83,10 +85,10 @@ function customStateDefault(agent) {
   };
 }
 
-/** The model everyone lands on when the office switches to a CLI: its recommended one, else the first. */
+/** The model everyone lands on when the office switches to a CLI: the chosen default, else its recommended one, else the first. */
 function defaultModelForCli(cli) {
   const list = getCatalogModels().models.filter((m) => m.provider === cli);
-  return list.find((m) => m.recommended) || list[0] || null;
+  return list.find((m) => m.id === DEFAULT_MODEL[cli]) || list.find((m) => m.recommended) || list[0] || null;
 }
 
 /**

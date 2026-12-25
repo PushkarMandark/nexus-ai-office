@@ -74,6 +74,8 @@ after(async () => {
 test('every kind of project has a complete team, and every stage has owners on it', () => {
   for (const t of PROJECT_TYPES) {
     const places = new Set([...t.core, ...t.hires.map((h) => h.id)]);
+    const later = new Set((t.optional || []).flatMap((h) => [h.id, h.id.replace(/^jd-/, '')]));
+    for (const h of t.optional || []) assert.ok(hireTemplate(h)?.person && hireTemplate(h).experience && !places.has(h.id), `${t.id}: ${h.id} can be hired later`);
     for (const id of t.core) assert.ok(AGENT_MAP[id], `${t.id}: ${id} is a built-in specialist`);
     for (const h of t.hires) {
       const tpl = hireTemplate(h);
@@ -82,11 +84,16 @@ test('every kind of project has a complete team, and every stage has owners on i
     }
     assert.ok(places.has(t.lead) && places.has(t.checker) && t.lead !== t.checker, `${t.id}: lead and checker are two people on the team`);
     assert.equal(t.stages.reduce((n, s) => n + s.share, 0), 100, `${t.id}: the stages share the whole schedule`);
-    for (const s of t.stages) for (const o of s.owners) assert.ok(places.has(o), `${t.id}/${s.id}: ${o} is on the team`);
-    for (const p of places) assert.ok(p === t.lead || t.stages.some((s) => s.owners.includes(p)), `${t.id}: ${p} owns a stage`);
+    for (const s of t.stages) for (const o of s.owners) assert.ok(places.has(o) || later.has(o), `${t.id}/${s.id}: ${o} is on the team or can be hired`);
+    for (const s of t.stages) assert.ok(s.owners.some((o) => places.has(o)), `${t.id}/${s.id}: somebody of the first team owns it`);
+    for (const p of places) assert.ok(p === t.lead || t.stages.some((s) => s.owners.includes(p) || s.checkers?.includes(p)), `${t.id}: ${p} owns or checks a stage`);
+    for (const s of t.stages) {
+      assert.ok(s.checkers?.some((c) => places.has(c)), `${t.id}/${s.id}: somebody of the first team checks it`);
+      for (const c of s.checkers) assert.ok(!s.owners.includes(c), `${t.id}/${s.id}: ${c} does not check their own work`);
+    }
   }
   const family = (id) => inferGateFamily({ id: 'x', custom: true, jdTemplateId: id, role: STUDIO_TEMPLATES.find((t) => t.id === id).role });
-  assert.deepEqual(['jd-cto', 'jd-tech-lead', 'jd-creative-director', 'jd-creative-developer', 'jd-digital-producer', 'jd-web-3d-artist'].map(family), ['engineering', 'engineering', 'design', 'frontend', 'management', 'creative3d']);
+  assert.deepEqual(['jd-cto', 'jd-tech-lead', 'jd-creative-director', 'jd-creative-developer', 'jd-digital-producer', 'jd-web-3d-artist', 'jd-design-qa', 'jd-web-performance-tester'].map(family), ['engineering', 'engineering', 'design', 'frontend', 'management', 'creative3d', 'qa', 'qa']);
 });
 
 test('stages are taken in order: back is allowed, skipping is not', () => {
@@ -96,7 +103,7 @@ test('stages are taken in order: back is allowed, skipping is not', () => {
   assert.equal(nextStage(t, 'polish', 'nonsense').stage.id, 'polish');
 });
 
-test('a 3D website project seats the agency team in a folder that already has a site, and a goal goes through all seven stages', async () => {
+test('a 3D website project seats the agency team in a folder that already has a site, and a goal goes through all seven stages with testers behind each', async () => {
   const folder = path.join(root, 'old-site');
   fs.mkdirSync(folder);
   fs.writeFileSync(path.join(folder, 'package.json'), '{}');
@@ -106,7 +113,7 @@ test('a 3D website project seats the agency team in a folder that already has a 
   const at = `/projects/${made.project.id}`;
   const { project } = await call(at);
   const kind = projectType('immersive-web');
-  const idOf = (place) => (AGENT_MAP[place] ? place : project.customAgents.find((a) => a.jdTemplateId === place).id);
+  const idOf = (place) => (project.agents[place] ? place : project.customAgents.find((a) => a.jdTemplateId === place)?.id);
 
   assert.equal(project.type, 'immersive-web');
   assert.equal(project.cli, 'claude');
@@ -140,13 +147,22 @@ test('a 3D website project seats the agency team in a folder that already has a 
   assert.equal(asked, 1);
   assert.equal(goal.checkerId, idOf('jd-creative-director'), 'the creative director checks the result');
   assert.deepEqual(goal.log.filter((l) => l.text.startsWith('Stage: ')).map((l) => l.text.slice(7)), kind.stages.map((s) => s.name));
+  const people = (places) => places.map(idOf).filter(Boolean);
   kind.stages.forEach((s, i) => {
-    assert.deepEqual(goal.tasks.filter((t) => t.round === i + 1).map((t) => t.to).sort(), s.owners.map(idOf).sort(), `${s.id}: only its owners work`);
+    const round = goal.tasks.filter((t) => t.round === i + 1);
+    const behind = i ? people(kind.stages[i - 1].checkers) : [];
+    assert.deepEqual(round.filter((t) => !t.task.startsWith('# Check of')).map((t) => t.to).sort(), people(s.owners).sort(), `${s.id}: only its owners work`);
+    assert.deepEqual(round.filter((t) => t.task.startsWith('# Check of')).map((t) => t.to).sort(), behind.sort(), `${s.id}: the stage before it is checked meanwhile`);
   });
+  const last = goal.tasks.filter((t) => t.round === kind.stages.length + 1);
+  assert.deepEqual(last.map((t) => t.to).sort(), people(kind.stages.at(-1).checkers).sort(), 'the last stage is checked before the goal counts as reached');
+  assert.ok(last.every((t) => t.task.startsWith('# Check of the stage "Optimisation"')));
+  assert.equal(goal.log.filter((l) => l.text.startsWith('Check of ')).length, kind.stages.length, 'every stage is checked once');
   assert.ok(goal.tasks.every((t) => t.status === 'done'));
 
+  const checks = goal.tasks.filter((t) => t.task.startsWith('# Check of')).length;
   const everybody = (Object.keys(project.agents).length - 1) * kind.stages.length;
-  console.log(`FLOW immersive-web: ${goal.round} rounds, ${goal.tasks.length} work runs (${everybody} if everybody got a task every round), most at once ${peak} of 5 lanes`);
-  assert.equal(goal.round, kind.stages.length, 'one round per stage when nothing needs repair');
+  console.log(`FLOW immersive-web: ${goal.round} rounds, ${goal.tasks.length - checks} work runs and ${checks} checks (${everybody} runs if everybody got a task every round), most at once ${peak} of 5 lanes`);
+  assert.equal(goal.round, kind.stages.length + 1, 'one round per stage and one for the last check, when nothing needs repair');
   assert.equal(peak, 5, 'production fills all five lanes');
 });

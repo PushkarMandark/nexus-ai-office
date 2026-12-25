@@ -92,7 +92,7 @@ try {
   const em = page.locator('.modal--employee');
   const tplSelect = em.locator('.jd-picker select');
   const tplCount = await tplSelect.locator('option').count();
-  check('JD template picker lists all 74 role templates (core + extras + studio + game studio)', tplCount === 75, `options=${tplCount}`);
+  check('JD template picker lists all 79 role templates (core + extras + studio + game studio)', tplCount === 80, `options=${tplCount}`);
   await tplSelect.selectOption('jd-data-scientist');
   await page.waitForTimeout(300);
   const prefilled = await em.evaluate((el) => {

@@ -15,7 +15,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { membersFor, nextStage, projectType, workflowText } from '../shared/project-types.js';
+import { checkTask, membersFor, nextStage, projectType, workflowText } from '../shared/project-types.js';
 import { HttpError, agentOf, teamOf } from './projects.mjs';
 import { measuredFaults } from './quality.mjs';
 import { recordFinishedRun } from './performance.mjs';
@@ -229,6 +229,7 @@ function onLeadReply(project, goal, reply) {
   if (reply.criteria.length) goal.criteria = reply.criteria;
   log(goal, goal.summary);
   const kind = projectType(project.type);
+  const left = kind?.stages.find((s) => s.id === goal.stage) || null;
   if (kind) {
     // The lead says which stage the round belongs to; the order of the stages is not the lead's to change.
     const { stage, skipped } = nextStage(kind, goal.stage, reply.stage || goal.stage);
@@ -237,18 +238,34 @@ function onLeadReply(project, goal, reply) {
     goal.stage = stage.id;
   }
   if (reply.status === 'blocked') return pause(goal, reply.question || reply.summary || 'The lead needs a decision from you.');
-  if (reply.status === 'reached' && goal.criteria.length && goal.criteria.every((c) => c.met)) {
+  const allMet = reply.status === 'reached' && goal.criteria.length > 0 && goal.criteria.every((c) => c.met);
+  // Testers look at a stage once the team has left it, and at the stage the team stands in before the goal counts as reached.
+  const checks = [];
+  if (kind) {
+    const order = (s) => kind.stages.indexOf(s);
+    const now = kind.stages.find((s) => s.id === goal.stage);
+    goal.checked = (goal.checked || []).filter((id) => id !== now.id || order(now) >= order(left)); // repaired stages are checked again
+    const due = [...(left && order(now) > order(left) ? [left] : []), ...(allMet ? [now] : [])];
+    for (const s of due) {
+      const who = goal.checked.includes(s.id) ? [] : membersFor(s.checkers || [], teamOf(project));
+      if (!who.length) continue;
+      goal.checked.push(s.id);
+      checks.push(...who.map((a) => ({ to: a.id, task: checkTask(s, a) })));
+      log(goal, `Check of ${s.name}: ${who.map((a) => a.firstName).join(', ')}`);
+    }
+  }
+  if (allMet && !checks.length) {
     goal.phase = 'verify';
     return undefined;
   }
-  if (!reply.tasks.length) {
+  if (!reply.tasks.length && !checks.length) {
     goal.badReply = true;
     return countFailure(project, goal, 'The lead gave the team nothing to do.');
   }
   goal.stalled = goal.criteria.filter((c) => c.met).length > metBefore ? 0 : goal.stalled + 1;
   goal.round += 1;
   goal.roundsLeft -= 1;
-  goal.tasks.push(...reply.tasks.map((t) => ({ id: `t_${crypto.randomBytes(4).toString('hex')}`, ...t, round: goal.round, status: 'queued', runId: null, result: '' })));
+  goal.tasks.push(...[...(allMet ? [] : reply.tasks), ...checks].map((t) => ({ id: `t_${crypto.randomBytes(4).toString('hex')}`, ...t, round: goal.round, status: 'queued', runId: null, result: '' })));
   goal.phase = 'work';
   if (goal.stalled > STALL_ROUNDS) return pause(goal, `No further criterion was met in the last ${STALL_ROUNDS} rounds. Add guidance or continue.`);
   if (goal.roundsLeft < 0) return pause(goal, `The team has worked ${goal.round - 1} rounds. Continue if you want them to go on.`);

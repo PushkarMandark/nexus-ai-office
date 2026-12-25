@@ -2,7 +2,7 @@
 
 > **Every coding-agent IDE looks like a terminal from 2009. Nexus is the opposite: a 3D office where AI agents actually clock in.**
 >
-> A real **Electron desktop app** where ten AI specialists — plus any custom employees you hire from 74 job descriptions — work from a bright, isometric 3D office. Each cubicle is a real AI agent powered by your local **Claude Code**, **Codex CLI** or **OpenCode CLI**, working directly inside the project folder you choose. They split work as a team, relay tasks to each other, take breaks, get rated every month — and yes, they can end up on a **PIP**.
+> A real **Electron desktop app** where ten AI specialists — plus any custom employees you hire from 79 job descriptions — work from a bright, isometric 3D office. Each cubicle is a real AI agent powered by your local **Claude Code**, **Codex CLI** or **OpenCode CLI**, working directly inside the project folder you choose. They split work as a team, relay tasks to each other, take breaks, get rated every month — and yes, they can end up on a **PIP**.
 >
 > **It's not a chat window. It's a company.**
 
@@ -23,7 +23,7 @@ Nexus turns your computer into a tiny AI company headquarters:
 
 - **A desktop-native 3D office** — not a website. Electron 45 shell, frameless custom titlebar, native folder picker, local-only Express + Vite/Three.js renderer.
 - **10 built-in specialists** in dedicated cubicles: Backend, Frontend, Designer, QA Automation, Product Manager, DevOps, Business PO, White Hat Hacker, Game Designer and Music & Dialogue Director.
-- **Hire from 74 job descriptions** — 10 core-team JDs, 40 specialist and leadership roles and 24 game/3D studio roles. Every employee gets a role, JD brief, gated pipeline, GitHub skill pack, local playbook, onboarding doc and their own cubicle.
+- **Hire from 79 job descriptions** — 10 core-team JDs, 45 specialist, leadership and astrology roles and 24 game/3D studio roles. Every employee gets a role, JD brief, gated pipeline, GitHub skill pack, local playbook, onboarding doc and their own cubicle.
 - **Kinds of project** — choose *3D / immersive website*, *Website or web app (lean studio)* or *Software product (full IT team)* when you create a project. Nexus seats that team (Creative Director, Art Director, Creative Developer, CTO, Tech Lead and others, each with their experience) and a team goal then goes through that kind’s stages in order: only the owners of the current stage get work, a stage is left when its proof exists, and the look is shown to you before production starts. The stages are in `shared/project-types.js` and in each project’s `.nexus/workflow.md`.
 - **Fire anyone** — they pack up, cry at their desk with animated tears and a *"I got fired… 😢"* cloud, then their cubicle disappears. Profile, chat and playbook are archived under `.nexus/fired/`; workspace files stay.
 - **They work as a real team** — a built-in **Team Relay** protocol lets any agent hand real work to teammates, request replies and route results back automatically. One click **Team task** puts the whole office on a brief: the lead splits the work, assigns tasks to the right specialists and hands off when done.
@@ -34,7 +34,7 @@ Nexus turns your computer into a tiny AI company headquarters:
 - **Lights-off night mode** — toggle **Lights off** in the view pill: the office goes dark under a moonlit night skyline, lamps and festoon bulbs switch off, and only the **monitors** (plus the game screens) glow — each casting its specialist's accent light across their desk and character.
 - **Disable animations** — one button in the view pill keeps everyone in their seat and stops the office from redrawing, for less memory and processor use. Click it again to bring the office back to life.
 - **Appraisal cycle, bonus pool and PIP** — every finished task opens a report with three questions and a rating; after each month a **$1,000,000 play-money pool** is shared on a 10/20/40/20/10 curve, and an average below 3 starts a **Performance Improvement Plan (PIP)** (3.5 ends it). PIP and appraisal chips show in the agent panel and the **Performance** view.
-- **74 hiring templates & Gated Pipeline v4** — 10 core-team JDs, 40 specialist and leadership roles and 24 game/3D studio roles. Every specialist now works through **7–8 mandatory gates** with required proof and a **revalidation loop** (fix the root cause, re-run failed and adjacent gates, up to 3 passes), a **post-deploy verification** gate for anything runnable, and a **mesh gate** for 3D work (glTF/GLB/OBJ/STL validity, scale, normals, UVs, degenerate faces, triangle budget, LOD/collision siblings, rig weights, loop seams, 360° turntable) that Nexus measures itself and sends back to the maker when it fails.
+- **79 hiring templates & Gated Pipeline v4** — 10 core-team JDs, 45 specialist, leadership and astrology roles and 24 game/3D studio roles. Every specialist now works through **7–8 mandatory gates** with required proof and a **revalidation loop** (fix the root cause, re-run failed and adjacent gates, up to 3 passes), a **post-deploy verification** gate for anything runnable, and a **mesh gate** for 3D work (glTF/GLB/OBJ/STL validity, scale, normals, UVs, degenerate faces, triangle budget, LOD/collision siblings, rig weights, loop seams, 360° turntable) that Nexus measures itself and sends back to the maker when it fails.
 - **360° viewers** — Frame Studio's **360° UI** mode wraps any UI frame onto a curved 13-slice 3D screen (drag to orbit full 360°, scroll to zoom, auto-sway, reset); 3D models keep the orbit + walk-through viewer. **FBX models auto-load the PBR texture set beside them** (albedo, normal, AO, metallic/smoothness — same folder or a `Textures/` folder, matched per material) and rig-only files get a readable clay material instead of a black silhouette.
 - **Secure approvals over the agent** — when an agent needs permission, a password, OTP, API key or other secret it emits `[[nexus-approval]]` (raw CLI `Password:` / `[y/N]` prompts are caught too). A message bubble appears **over the agent** with an **Open terminal** button → masked **Nexus Secure Terminal** → secret is passed once to the continuation run as `NEXUS_APPROVAL_SECRET` (never stored in chat, project files or logs). **Deny** sends the agent to a safe alternative; desk box and top bar highlight pending approvals.
 - **Real local CLIs, not API wrappers**:
@@ -213,7 +213,7 @@ Every agent's brief includes the **Nexus Team Relay protocol**:
 
 Click **Add employee** in the sidebar:
 
-1. **Start from a JD template** — **74 templates**: 10 core-team JDs (one per built-in specialist), 40 specialist and leadership roles (data/AI, management, engineering, design, QA, security, creative, business, operations) and 24 game/3D studio roles. Selecting a template prefills role, JD summary, skills, responsibilities, GitHub libraries, gated pipeline family and a suggested avatar/dress color.
+1. **Start from a JD template** — **79 templates**: 10 core-team JDs (one per built-in specialist), 45 specialist, leadership and astrology roles (data/AI, management, engineering, design, QA, security, creative, business, operations) and 24 game/3D studio roles. Selecting a template prefills role, JD summary, skills, responsibilities, GitHub libraries, gated pipeline family and a suggested avatar/dress color.
 2. Edit the **Job Description**: role/title, summary, required skills, responsibilities, and **GitHub skills, libraries & prompts**. Paste repo links (`owner/repo` or full URLs) or free-form prompt instructions — repo links become clickable sources in the playbook; free-form lines are passed to the agent as custom library instructions.
 3. Choose **name, age, gender (Female / Male / Non-binary / Prefer not to say), one of 10 avatars and dress color** with a live preview.
 4. **Create employee & open desk** — Nexus generates:
@@ -354,9 +354,9 @@ When an agent genuinely needs your permission or a secret (password, API key, OT
   <img src="docs/screenshots/16-secure-terminal.png" alt="Nexus Secure Terminal with a masked password field" width="49%" />
 </p>
 
-### 11. Gated pipelines v4 — 74 hiring templates, revalidation loops & mesh gate
+### 11. Gated pipelines v4 — 79 hiring templates, revalidation loops & mesh gate
 
-Nexus now counts **10 built-in live specialists + 74 hiring templates** (10 core-team JDs, 40 professional roles across data/AI, management, engineering, creative, business & operations, and 24 game/3D studio roles), all shipped with gates (see `shared/gates.js`).
+Nexus now counts **10 built-in live specialists + 79 hiring templates** (10 core-team JDs, 45 professional roles across data/AI, management, engineering, creative, business & operations, and 24 game/3D studio roles), all shipped with gates (see `shared/gates.js`).
 
 | Built-in specialist | Gates | Highlights |
 | --- | --- | --- |
@@ -595,12 +595,12 @@ node scripts/e2e-base-fire.mjs        # fire a built-in employee -> crying ghost
 node --test test/gates.test.mjs test/approvals.test.mjs   # gated pipelines, mesh gate, secret env delivery
 ```
 
-- `e2e-sandbox.mjs` drives the real Electron app through: project creation, JD-template hiring (75 options = 74 templates + placeholder), live CLI/model/effort switching, a custom-employee **Team task** with automatic relay to a teammate, file outputs, stopping a run, the crying firing animation + archive, and project removal.
+- `e2e-sandbox.mjs` drives the real Electron app through: project creation, JD-template hiring (80 options = 79 templates + placeholder), live CLI/model/effort switching, a custom-employee **Team task** with automatic relay to a teammate, file outputs, stopping a run, the crying firing animation + archive, and project removal.
 - `e2e-visual-review.mjs` starts a local sample landing page, opens the review window from the Frontend panel, drags a mark over a broken CTA, sends annotated feedback, and verifies the Frontend agent edits `site/index.html` and the reloaded page passes the layout check.
 - `e2e-idle-breaks.mjs` waits for autonomous idle breaks, verifies walkers move, forces the four break-corner activities (`water`, `tea`, `lunch`, `nap`), checks away status on desk boxes, completes a walk-out → activity → walk-back cycle, confirms work cancels a break, and verifies custom desks wrap around the break corner.
 - `e2e-super-office.mjs` verifies the gated pipelines in the live catalog, lights-off night mode toggle, forces kitchen snack + 2-player table tennis + 2 video-game agents, opens the 360° UI viewer and drags it, then runs a real OpenCode approval round-trip: agent asks for a password → bubble over agent → Open terminal → masked secret → continuation starts → secret absent from all files/chats; plus a deny round-trip. Screenshots: `super-00-night.png` … `super-05-after-approval.png`.
 - `e2e-base-fire.mjs` fires a built-in employee and checks the crying ghost cloud, archive file and cubicle removal.
-- `test/gates.test.mjs` checks 74 templates → gate families, mesh validator (valid/invalid GLB, OBJ, STL), approval block parsing and one-time vault; `test/approvals.test.mjs` runs the approval flow against a real Nexus server with a stand-in OpenCode CLI and proves the secret reaches the continuation run only through `NEXUS_APPROVAL_SECRET` (never in prompt, chat, `.nexus` files or logs) and never on deny.
+- `test/gates.test.mjs` checks 79 templates → gate families, mesh validator (valid/invalid GLB, OBJ, STL), approval block parsing and one-time vault; `test/approvals.test.mjs` runs the approval flow against a real Nexus server with a stand-in OpenCode CLI and proves the secret reaches the continuation run only through `NEXUS_APPROVAL_SECRET` (never in prompt, chat, `.nexus` files or logs) and never on deny.
 
 See [docs/TESTING.md](docs/TESTING.md) for the complete test matrix and evidence captured on the development machine (including real CLI runs producing files, relays, frame sequences, approvals and archives).
 

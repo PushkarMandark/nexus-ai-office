@@ -318,7 +318,8 @@ const FAMILY_MATCHERS = [
 ];
 
 const GAME_ID_FAMILY = [
-  [/^jd-(game-qa)$/, 'qa'],
+  [/^jd-(game-qa|design-qa|web-performance-tester|panchang-specialist)$/, 'qa'],
+  [/^jd-(jyotish-acharya|vastu-remedies)$/, 'writing'],
   [/^jd-(game-producer)$/, 'management'],
   [/^jd-(narrative-designer)$/, 'writing'],
   [/^jd-(game-ui-artist|ux-researcher|graphic-designer|motion-designer)$/, 'design'],

@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gameTemplate } from '../shared/game-studio.js';
+import { ASTROLOGY_TEMPLATES, STUDIO_TEMPLATES } from '../shared/studio-roles.js';
+
+const STUDIO_ROLES = new Map([...STUDIO_TEMPLATES, ...ASTROLOGY_TEMPLATES].map((t) => [t.id, t]));
 import { findCli } from './cli.mjs';
 
 export const TOOLS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools');
@@ -59,7 +62,7 @@ const only = (...names) => Object.fromEntries(SKILLS.map((k) => [k, names.includ
 
 /** Which studio skills an employee has: the craft of a game team role, or read from the job they were hired for. */
 export function studioSkills(agent) {
-  const craft = gameTemplate(agent.jdTemplateId)?.studio;
+  const craft = (gameTemplate(agent.jdTemplateId) || STUDIO_ROLES.get(agent.jdTemplateId))?.studio;
   if (craft) return only(...craft);
   if (!agent.custom) return only(...(CORE[agent.id] || []));
   const job = [agent.role, ...(agent.skills || []), ...(agent.pipeline || [])].join(' ');

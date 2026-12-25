@@ -231,6 +231,15 @@ export default function App() {
       } catch {
         /* keep the last known catalog */
       }
+      // Projects can appear or go without this window: another window, or the local API.
+      try {
+        const list = await api.listProjects();
+        if (!alive) return;
+        setProjects(list.projects);
+        setActiveId((prev) => (prev && list.projects.some((p) => p.id === prev) ? prev : list.projects[0]?.id ?? null));
+      } catch {
+        /* keep the last known list */
+      }
     };
     const timer = window.setInterval(() => void refresh(), 120000);
     const onFocus = () => void refresh();
