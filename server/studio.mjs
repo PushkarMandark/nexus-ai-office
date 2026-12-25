@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gameTemplate } from '../shared/game-studio.js';
-import { ASTROLOGY_TEMPLATES, STUDIO_TEMPLATES } from '../shared/studio-roles.js';
+import { ASTROLOGY_TEMPLATES, OPS_SEARCH_TEMPLATES, STUDIO_TEMPLATES } from '../shared/studio-roles.js';
 
-const STUDIO_ROLES = new Map([...STUDIO_TEMPLATES, ...ASTROLOGY_TEMPLATES].map((t) => [t.id, t]));
+const STUDIO_ROLES = new Map([...STUDIO_TEMPLATES, ...ASTROLOGY_TEMPLATES, ...OPS_SEARCH_TEMPLATES].map((t) => [t.id, t]));
 import { findCli } from './cli.mjs';
 
 export const TOOLS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools');

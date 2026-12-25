@@ -318,7 +318,9 @@ const FAMILY_MATCHERS = [
 ];
 
 const GAME_ID_FAMILY = [
-  [/^jd-(game-qa|design-qa|web-performance-tester|panchang-specialist)$/, 'qa'],
+  [/^jd-(game-qa|design-qa|web-performance-tester|panchang-specialist|technical-seo|content-editor)$/, 'qa'],
+  [/^jd-(seo-analyst|product-researcher|keyword-researcher|competitor-analyst)$/, 'business'],
+  [/^jd-(devops-blogger)$/, 'writing'],
   [/^jd-(jyotish-acharya|vastu-remedies)$/, 'writing'],
   [/^jd-(game-producer)$/, 'management'],
   [/^jd-(narrative-designer)$/, 'writing'],
@@ -335,7 +337,7 @@ const GAME_ID_FAMILY = [
   [/^jd-(creative-director|art-director|ui-ux-designer|product-designer-motion)$/, 'design'],
   [/^jd-(creative-developer)$/, 'frontend'],
   [/^jd-(digital-producer)$/, 'management'],
-  [/^jd-(cloud-architect|site-reliability-engineer)$/, 'devops'],
+  [/^jd-(cloud-architect|site-reliability-engineer|platform-engineer|cicd-engineer|observability-engineer)$/, 'devops'],
   [/^jd-(fullstack-developer|mobile-developer|frontend)$/, 'frontend'],
   [/^jd-(technical-writer|scriptwriter|content-writer|social-media-manager)$/, 'writing'],
 ];

@@ -63,9 +63,9 @@ function makeGlb({ idx = [0, 1, 2], omitNormal = false, omitUv = false, textured
   return buildGlb(json, bin);
 }
 
-test('catalog: 10 built-in specialists + 79 hiring templates, every role has gated pipelines', () => {
+test('catalog: 10 built-in specialists + 89 hiring templates, every role has gated pipelines', () => {
   assert.equal(AGENTS.length, 10);
-  assert.equal(JD_TEMPLATES.length, 79);
+  assert.equal(JD_TEMPLATES.length, 89);
   for (const a of AGENTS) {
     const gates = resolveGates(a);
     assert.ok(gates.length >= 7, `${a.id} has ${gates.length} gates`);

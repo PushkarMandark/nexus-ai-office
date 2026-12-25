@@ -2,7 +2,7 @@
 // The first ten mirror the built-in specialists; the extras cover management, architecture, creative and business roles.
 import { AGENTS } from './catalog.js';
 import { GAME_TEMPLATES } from './game-studio.js';
-import { ASTROLOGY_TEMPLATES, STUDIO_TEMPLATES } from './studio-roles.js';
+import { ASTROLOGY_TEMPLATES, OPS_SEARCH_TEMPLATES, STUDIO_TEMPLATES } from './studio-roles.js';
 
 const AVATAR_BY_AGENT = {
   backend: 'aviator',
@@ -683,6 +683,7 @@ export const JD_TEMPLATES = [
   ...EXTRA_JD_TEMPLATES,
   ...STUDIO_TEMPLATES,
   ...ASTROLOGY_TEMPLATES,
+  ...OPS_SEARCH_TEMPLATES,
   ...GAME_TEMPLATES,
 ];
 
